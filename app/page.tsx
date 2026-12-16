@@ -1,69 +1,384 @@
-import Image from "next/image";
+"use client";
+
+import { Camera, Heart, MessageCircle, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import UserAvatar from "./components/UserAvatar";
+import { useFeed } from "./context/FeedContext";
+import { useUser } from "./context/UserContext";
 
 export default function Home() {
+  const { users, currentUser } = useUser();
+  const { posts, addPost, toggleLike, addComment, deletePost } = useFeed();
+
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
+  const [showComposer, setShowComposer] = useState(false);
+  const [commentInputs, setCommentInputs] = useState<Record<number, string>>({});
+  const [openComments, setOpenComments] = useState<Record<number, boolean>>({});
+
+  const toggleComments = (postId: number) => {
+    setOpenComments((prev) => ({ ...prev, [postId]: !prev[postId] }));
+  };
+
+  const handleImageChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handlePublish = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    if (!content.trim() && !title.trim() && !imageUrl) return;
+
+    addPost(currentUser, { title, content, imageUrl });
+    setTitle("");
+    setContent("");
+    setImageUrl(undefined);
+    setShowComposer(false);
+  };
+
+  const handleCommentSubmit = (e: FormEvent<HTMLFormElement>, postId: number) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    const text = commentInputs[postId] ?? "";
+    if (!text.trim()) return;
+
+    addComment(postId, currentUser, text);
+    setCommentInputs((prev) => ({ ...prev, [postId]: "" }));
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <section className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      {/* Header */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span className="mb-2 inline-block rounded-full border border-indigo-400/30 bg-indigo-500/10 px-3.5 py-1 text-xs font-medium text-indigo-300">
+            Beranda Tim
+          </span>
+          <h1 className="bg-gradient-to-r from-white via-zinc-200 to-zinc-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent">
+            Berita & Status Tim
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        {currentUser && (
+          <Link
+            href="/profil"
+            className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-zinc-900/70 px-3.5 py-2 backdrop-blur-xl transition hover:border-white/20"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <UserAvatar
+              src={currentUser.avatarUrl}
+              alt={currentUser.name}
+              sizeClass="h-8 w-8"
+              iconClass="h-4 w-4"
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <div className="text-xs">
+              <p className="font-semibold text-white">{currentUser.name}</p>
+              <p className="text-cyan-400">{currentUser.role}</p>
+            </div>
+          </Link>
+        )}
+      </div>
+
+      {/* Composer Upload Berita / Status (muncul saat tombol + diklik) */}
+      {currentUser ? (
+        <div className="mb-8">
+          {!showComposer ? (
+            <button
+              type="button"
+              onClick={() => setShowComposer(true)}
+              className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border border-dashed border-indigo-400/40 bg-zinc-900/60 px-5 py-4 text-sm font-semibold text-zinc-200 backdrop-blur-xl transition hover:border-cyan-400/60 hover:bg-zinc-900/80 hover:text-white"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 text-white shadow-md shadow-indigo-500/30">
+                <Plus className="h-4 w-4" />
+              </span>
+              <span>Tambah Berita / Status</span>
+            </button>
+          ) : (
+            <form
+              onSubmit={handlePublish}
+              className="rounded-2xl border border-white/10 bg-zinc-900/75 p-5 shadow-lg backdrop-blur-xl"
+            >
+              <div className="mb-3 flex items-center gap-3">
+                <UserAvatar
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.name}
+                  sizeClass="h-9 w-9"
+                  iconClass="h-5 w-5"
+                />
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Judul berita / pengumuman (opsional)..."
+                  className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+                />
+              </div>
+
+              <textarea
+                rows={3}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder={`Apa berita atau status terbaru Anda, ${currentUser.name}?`}
+                className="w-full resize-none rounded-xl border border-white/10 bg-zinc-950/70 px-4 py-3 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+              />
+
+              {imageUrl && (
+                <div className="relative mt-3 overflow-hidden rounded-xl border border-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={imageUrl}
+                    alt="Preview upload"
+                    className="max-h-64 w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl(undefined)}
+                    className="absolute right-2 top-2 cursor-pointer rounded-lg bg-black/70 px-2.5 py-1 text-xs text-white hover:bg-black"
+                  >
+                    Hapus Foto
+                  </button>
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>Upload Foto</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageChange}
+                    className="hidden"
+                  />
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowComposer(false);
+                      setTitle("");
+                      setContent("");
+                      setImageUrl(undefined);
+                    }}
+                    className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-zinc-300 transition hover:bg-white/10"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="cursor-pointer rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-indigo-500/25 transition hover:opacity-90"
+                  >
+                    Upload Status
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
         </div>
-      </main>
-    </div>
+      ) : (
+        <div className="mb-8 rounded-2xl border border-white/10 bg-zinc-900/70 p-5 text-center backdrop-blur-xl">
+          <p className="text-sm text-zinc-300">
+            Silakan login terlebih dahulu untuk meng-upload berita, memberi like, dan berkomentar.
+          </p>
+          <Link
+            href="/login"
+            className="mt-3 inline-block rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-5 py-2 text-xs font-semibold text-white"
+          >
+            Masuk ke Akun
+          </Link>
+        </div>
+      )}
+
+      {/* Feed Berita & Status */}
+      <div className="space-y-5">
+        {posts.map((post) => {
+          const authorAvatar = users.find(
+            (u) => u.slug === post.authorSlug
+          )?.avatarUrl;
+          const isLiked = currentUser
+            ? post.likes.includes(currentUser.slug)
+            : false;
+          const canDelete =
+            currentUser &&
+            (currentUser.slug === post.authorSlug ||
+              currentUser.role === "Manager");
+
+          return (
+            <article
+              key={post.id}
+              className="rounded-2xl border border-white/10 bg-zinc-900/70 p-5 backdrop-blur-xl transition hover:border-white/15"
+            >
+              {/* Post Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <UserAvatar
+                    src={authorAvatar}
+                    alt={post.authorName}
+                    sizeClass="h-10 w-10"
+                    iconClass="h-5 w-5"
+                  />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-white">
+                        {post.authorName}
+                      </span>
+                      <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-cyan-300">
+                        {post.authorRole}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-400">{post.createdAt}</p>
+                  </div>
+                </div>
+
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => deletePost(post.id)}
+                    className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Hapus</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Post Body */}
+              {post.title && (
+                <h2 className="mt-4 text-base font-semibold text-white">
+                  {post.title}
+                </h2>
+              )}
+              {post.content && (
+                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-zinc-200">
+                  {post.content}
+                </p>
+              )}
+              {post.imageUrl && (
+                <div className="mt-3 overflow-hidden rounded-xl border border-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={post.imageUrl}
+                    alt={post.title || "Post media"}
+                    className="max-h-96 w-full object-cover"
+                  />
+                </div>
+              )}
+
+              {/* Like & Comment Status Bar */}
+              <div className="mt-4 flex items-center gap-3 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  disabled={!currentUser}
+                  onClick={() => currentUser && toggleLike(post.id, currentUser.slug)}
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isLiked
+                      ? "border-rose-400/40 bg-rose-500/15 text-rose-300"
+                      : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <Heart
+                    className={`h-3.5 w-3.5 ${isLiked ? "fill-current" : ""}`}
+                  />
+                  <span>{post.likes.length} Like</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleComments(post.id)}
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-medium transition ${
+                    openComments[post.id]
+                      ? "border-cyan-400/40 bg-cyan-500/15 text-cyan-300"
+                      : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>{post.comments.length} Comment</span>
+                </button>
+              </div>
+
+              {/* Comments List & Form (hanya tampil jika Comment diklik) */}
+              {openComments[post.id] && (
+                <div className="mt-4 space-y-2.5 border-t border-white/5 pt-3">
+                  {post.comments.length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      Belum ada komentar.
+                    </p>
+                  ) : (
+                    post.comments.map((c) => {
+                      const commentAvatar = users.find(
+                        (u) => u.name === c.authorName
+                      )?.avatarUrl;
+                      return (
+                        <div
+                          key={c.id}
+                          className="flex items-start gap-2.5 rounded-xl border border-white/5 bg-zinc-950/60 px-3.5 py-2.5 text-xs"
+                        >
+                          <UserAvatar
+                            src={commentAvatar}
+                            alt={c.authorName}
+                            sizeClass="h-7 w-7"
+                            iconClass="h-3.5 w-3.5"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-white">
+                                {c.authorName}{" "}
+                                <span className="font-normal text-cyan-400">
+                                  ({c.authorRole})
+                                </span>
+                              </span>
+                              <span className="text-[11px] text-zinc-500">
+                                {c.createdAt}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-zinc-300">{c.text}</p>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+
+                  {currentUser && (
+                    <form
+                      onSubmit={(e) => handleCommentSubmit(e, post.id)}
+                      className="flex gap-2 pt-1"
+                    >
+                      <input
+                        type="text"
+                        value={commentInputs[post.id] ?? ""}
+                        onChange={(e) =>
+                          setCommentInputs((prev) => ({
+                            ...prev,
+                            [post.id]: e.target.value,
+                          }))
+                        }
+                        placeholder={`Tulis komentar sebagai ${currentUser.name}...`}
+                        className="flex-1 rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+                      />
+                      <button
+                        type="submit"
+                        className="cursor-pointer rounded-xl bg-indigo-500/25 px-4 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/35"
+                      >
+                        Kirim
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

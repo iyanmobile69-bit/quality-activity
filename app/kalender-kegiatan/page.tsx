@@ -1,0 +1,316 @@
+"use client";
+
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  getLocalSnapshot,
+  getServerSnapshotNull,
+  nextId,
+  parseLocalJson,
+  subscribeLocalStore,
+  writeLocalStore,
+} from "../lib/localStore";
+
+interface CalendarEvent {
+  id: number;
+  date: string; // YYYY-MM-DD
+  title: string;
+  time: string;
+  location: string;
+}
+
+const MONTH_NAMES = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+const DAY_NAMES = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+
+function formatDateKey(year: number, month: number, day: number): string {
+  const m = String(month + 1).padStart(2, "0");
+  const d = String(day).padStart(2, "0");
+  return `${year}-${m}-${d}`;
+}
+
+function formatReadableDate(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return `${d} ${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+const CALENDAR_KEY = "qa_calendar_events_v1";
+
+function getCalendarSnapshot() {
+  return getLocalSnapshot(CALENDAR_KEY);
+}
+
+export default function KalenderKegiatanPage() {
+  const todayKey = "2026-12-16";
+
+  const [viewYear, setViewYear] = useState(2026);
+  const [viewMonth, setViewMonth] = useState(11);
+  const [selectedDate, setSelectedDate] = useState(todayKey);
+
+  const initialEvents: CalendarEvent[] = [
+    {
+      id: 1,
+      date: todayKey,
+      title: "Evaluasi progres mingguan",
+      time: "19:00",
+      location: "Ruang Meeting / Online",
+    },
+  ];
+  const eventsRaw = useSyncExternalStore(
+    subscribeLocalStore,
+    getCalendarSnapshot,
+    getServerSnapshotNull
+  );
+  const events = parseLocalJson<CalendarEvent[]>(eventsRaw, initialEvents);
+  const [eventTitle, setEventTitle] = useState("");
+  const [eventTime, setEventTime] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
+
+  const firstDayOfMonth = new Date(viewYear, viewMonth, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+  const goToPrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const goToNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const goToToday = () => {
+    const now = new Date();
+    setViewYear(now.getFullYear());
+    setViewMonth(now.getMonth());
+    setSelectedDate(formatDateKey(now.getFullYear(), now.getMonth(), now.getDate()));
+  };
+
+  const handleAddEvent = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmed = eventTitle.trim();
+    if (!trimmed) return;
+
+    writeLocalStore(CALENDAR_KEY, [
+      ...events,
+      {
+        id: nextId(),
+        date: selectedDate,
+        title: trimmed,
+        time: eventTime.trim() || "Sepanjang hari",
+        location: eventLocation.trim() || "-",
+      },
+    ]);
+    setEventTitle("");
+    setEventTime("");
+    setEventLocation("");
+  };
+
+  const deleteEvent = (id: number) => {
+    writeLocalStore(
+      CALENDAR_KEY,
+      events.filter((ev) => ev.id !== id)
+    );
+  };
+
+  const selectedDayEvents = events.filter((ev) => ev.date === selectedDate);
+
+  return (
+    <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span className="mb-3 inline-block rounded-full border border-indigo-400/30 bg-indigo-500/10 px-4 py-1 text-xs font-medium text-indigo-300">
+            Kalender Kegiatan
+          </span>
+          <h1 className="bg-gradient-to-r from-white via-zinc-200 to-zinc-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent sm:text-4xl">
+            Kalender Kegiatan
+          </h1>
+          <p className="mt-1.5 text-sm text-zinc-400">
+            Pilih tanggal untuk mencatat rencana kegiatan di hari tersebut.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={goToToday}
+          className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+        >
+          Hari Ini
+        </button>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        {/* Grid Kalender */}
+        <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-4 backdrop-blur-xl sm:p-5 lg:col-span-3">
+          <div className="mb-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={goToPrevMonth}
+              aria-label="Bulan sebelumnya"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <h2 className="text-base font-semibold text-white">
+              {MONTH_NAMES[viewMonth]} {viewYear}
+            </h2>
+            <button
+              type="button"
+              onClick={goToNextMonth}
+              aria-label="Bulan berikutnya"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-medium text-zinc-400">
+            {DAY_NAMES.map((day) => (
+              <div key={day} className="py-1.5">
+                {day}
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-1 grid grid-cols-7 gap-1.5">
+            {Array.from({ length: firstDayOfMonth }).map((_, idx) => (
+              <div key={`empty-${idx}`} className="h-11" />
+            ))}
+
+            {Array.from({ length: daysInMonth }).map((_, idx) => {
+              const day = idx + 1;
+              const dateKey = formatDateKey(viewYear, viewMonth, day);
+              const isSelected = selectedDate === dateKey;
+              const isToday = todayKey === dateKey;
+              const hasEvents = events.some((ev) => ev.date === dateKey);
+
+              return (
+                <button
+                  key={dateKey}
+                  type="button"
+                  onClick={() => setSelectedDate(dateKey)}
+                  className={`relative flex h-11 cursor-pointer flex-col items-center justify-center rounded-xl text-sm font-medium transition-all duration-200 ${
+                    isSelected
+                      ? "bg-gradient-to-br from-indigo-500 via-purple-500 to-cyan-500 text-white shadow-lg shadow-indigo-500/30"
+                      : isToday
+                      ? "border border-cyan-400/50 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+                      : "text-zinc-300 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <span>{day}</span>
+                  {hasEvents && (
+                    <span
+                      className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
+                        isSelected ? "bg-white" : "bg-cyan-400"
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Panel Catatan Kegiatan Tanggal Terpilih */}
+        <div className="flex flex-col rounded-2xl border border-white/10 bg-zinc-900/70 p-5 backdrop-blur-xl lg:col-span-2">
+          <div className="border-b border-white/10 pb-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-cyan-400">
+              Tanggal Dipilih
+            </p>
+            <h3 className="mt-0.5 text-lg font-semibold text-white">
+              {formatReadableDate(selectedDate)}
+            </h3>
+          </div>
+
+          <form onSubmit={handleAddEvent} className="mt-4 space-y-2.5">
+            <input
+              type="text"
+              value={eventTitle}
+              onChange={(e) => setEventTitle(e.target.value)}
+              placeholder="Nama kegiatan..."
+              className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+            />
+            <input
+              type="text"
+              value={eventLocation}
+              onChange={(e) => setEventLocation(e.target.value)}
+              placeholder="Tempat / lokasi..."
+              className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={eventTime}
+                onChange={(e) => setEventTime(e.target.value)}
+                placeholder="Jam (cth: 10:00)"
+                className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+              />
+              <button
+                type="submit"
+                className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+              >
+                Simpan
+              </button>
+            </div>
+          </form>
+
+          <div className="mt-5 flex-1">
+            <p className="mb-2.5 text-xs font-medium text-zinc-400">
+              Kegiatan ({selectedDayEvents.length})
+            </p>
+            {selectedDayEvents.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-zinc-500">
+                Belum ada kegiatan di tanggal ini.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {selectedDayEvents.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-zinc-100">
+                        {ev.title}
+                      </p>
+                      <p className="truncate text-xs text-cyan-400">
+                        {ev.time} • {ev.location}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteEvent(ev.id)}
+                      className="shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
+                    >
+                      Hapus
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

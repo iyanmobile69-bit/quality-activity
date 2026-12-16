@@ -1,26 +1,95 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+html,
+body {
+  overflow-x: clip;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@keyframes drift-one {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(8vw, 6vh, 0) scale(1.12);
+  }
+  66% {
+    transform: translate3d(-6vw, 10vh, 0) scale(0.95);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@keyframes drift-two {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(-10vw, -7vh, 0) scale(1.1);
+  }
+  66% {
+    transform: translate3d(6vw, -4vh, 0) scale(0.92);
+  }
+}
+
+@keyframes drift-three {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(7vw, -8vh, 0) scale(1.15);
+  }
+}
+
+@keyframes grid-scroll {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 64px 64px;
+  }
+}
+
+@keyframes float-3d-a {
+  0%,
+  100% {
+    transform: perspective(800px) translate3d(0, 0, 0) rotateX(25deg) rotateY(-30deg) rotateZ(12deg);
+  }
+  50% {
+    transform: perspective(800px) translate3d(14px, -22px, 20px) rotateX(40deg) rotateY(15deg) rotateZ(28deg);
+  }
+}
+
+@keyframes float-3d-b {
+  0%,
+  100% {
+    transform: perspective(800px) translate3d(0, 0, 0) rotateX(-20deg) rotateY(30deg);
+  }
+  50% {
+    transform: perspective(800px) translate3d(-16px, 20px, 24px) rotateX(15deg) rotateY(-25deg);
+  }
+}
+
+.animate-drift-one {
+  animation: drift-one 16s ease-in-out infinite;
+}
+
+.animate-drift-two {
+  animation: drift-two 20s ease-in-out infinite;
+}
+
+.animate-drift-three {
+  animation: drift-three 14s ease-in-out infinite;
+}
+
+.animate-grid-scroll {
+  animation: grid-scroll 8s linear infinite;
+}
+
+.animate-float-3d-a {
+  animation: float-3d-a 9s ease-in-out infinite;
+}
+
+.animate-float-3d-b {
+  animation: float-3d-b 11s ease-in-out infinite;
 }
