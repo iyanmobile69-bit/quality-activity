@@ -1,15 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
-import {
-  getLocalSnapshot,
-  getServerSnapshotNull,
-  nextId,
-  parseLocalJson,
-  subscribeLocalStore,
-  writeLocalStore,
-} from "../lib/localStore";
+import { useEffect, useState, type FormEvent } from "react";
 
 interface CalendarEvent {
   id: number;
@@ -47,12 +39,6 @@ function formatReadableDate(dateKey: string): string {
   return `${d} ${MONTH_NAMES[m - 1]} ${y}`;
 }
 
-const CALENDAR_KEY = "qa_calendar_events_v1";
-
-function getCalendarSnapshot() {
-  return getLocalSnapshot(CALENDAR_KEY);
-}
-
 export default function KalenderKegiatanPage() {
   const todayKey = "2026-12-16";
 
@@ -60,24 +46,39 @@ export default function KalenderKegiatanPage() {
   const [viewMonth, setViewMonth] = useState(11);
   const [selectedDate, setSelectedDate] = useState(todayKey);
 
-  const initialEvents: CalendarEvent[] = [
-    {
-      id: 1,
-      date: todayKey,
-      title: "Evaluasi progres mingguan",
-      time: "19:00",
-      location: "Ruang Meeting / Online",
-    },
-  ];
-  const eventsRaw = useSyncExternalStore(
-    subscribeLocalStore,
-    getCalendarSnapshot,
-    getServerSnapshotNull
-  );
-  const events = parseLocalJson<CalendarEvent[]>(eventsRaw, initialEvents);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [eventTitle, setEventTitle] = useState("");
   const [eventTime, setEventTime] = useState("");
   const [eventLocation, setEventLocation] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let lastJson = "";
+
+    const syncCalendar = () => {
+      fetch("/api/calendar", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data?.events) return;
+          const nextJson = JSON.stringify(data.events);
+          if (nextJson !== lastJson) {
+            lastJson = nextJson;
+            setEvents(data.events);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncCalendar();
+    const timer = setInterval(syncCalendar, 3000);
+    window.addEventListener("focus", syncCalendar);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncCalendar);
+    };
+  }, []);
 
   const firstDayOfMonth = new Date(viewYear, viewMonth, 1).getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -112,26 +113,31 @@ export default function KalenderKegiatanPage() {
     const trimmed = eventTitle.trim();
     if (!trimmed) return;
 
-    writeLocalStore(CALENDAR_KEY, [
-      ...events,
-      {
-        id: nextId(),
+    fetch("/api/calendar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         date: selectedDate,
         title: trimmed,
         time: eventTime.trim() || "Sepanjang hari",
         location: eventLocation.trim() || "-",
-      },
-    ]);
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.event) {
+          setEvents((prev) => [...prev, data.event]);
+        }
+      })
+      .catch(() => {});
     setEventTitle("");
     setEventTime("");
     setEventLocation("");
   };
 
   const deleteEvent = (id: number) => {
-    writeLocalStore(
-      CALENDAR_KEY,
-      events.filter((ev) => ev.id !== id)
-    );
+    setEvents((prev) => prev.filter((ev) => ev.id !== id));
+    fetch(`/api/calendar?id=${id}`, { method: "DELETE" }).catch(() => {});
   };
 
   const selectedDayEvents = events.filter((ev) => ev.date === selectedDate);

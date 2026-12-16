@@ -3,18 +3,11 @@
 import {
   createContext,
   useContext,
-  useSyncExternalStore,
+  useEffect,
+  useState,
   type ReactNode,
 } from "react";
 import type { TaskRow } from "../components/TaskTablePage";
-import { ALL_MEMBERS, type TeamMember } from "../data/team";
-import {
-  getLocalSnapshot,
-  getServerSnapshotNull,
-  parseLocalJson,
-  subscribeLocalStore,
-  writeLocalStore,
-} from "../lib/localStore";
 
 type PersonTasks = {
   request: TaskRow[];
@@ -34,74 +27,6 @@ export interface DeployLog {
   deployedByName: string;
   deployedByRole: string;
   deployedAt: string;
-}
-
-function buildInitialTasksForMember(member: TeamMember, idx: number): PersonTasks {
-  const baseId = (idx + 1) * 100;
-  return {
-    request: [
-      {
-        id: baseId + 1,
-        status: "Open",
-        namaTugas: `Review & tindak lanjut request untuk ${member.name}`,
-        sifatPekerjaan: "Penting + Mendesak",
-        requester: "Akrimni",
-        requestedDate: "2026-12-16",
-        deadlineDate: "2026-12-18",
-        workTimeMinutes: 45,
-        actualAchievedDate: "",
-      },
-    ],
-    rutin: [
-      {
-        id: baseId + 50,
-        status: "Open",
-        namaTugas: `Tugas rutin harian ${member.name} (${member.role})`,
-        sifatPekerjaan: "Penting + Tidak Mendesak",
-        requester: "Other",
-        requestedDate: "Setiap Hari • 08:00",
-        deadlineDate: "",
-        workTimeMinutes: 0,
-        actualAchievedDate: "",
-      },
-    ],
-  };
-}
-
-function createInitialStore(): TaskStoreMap {
-  const store: TaskStoreMap = {};
-  ALL_MEMBERS.forEach((member, idx) => {
-    store[member.slug] = buildInitialTasksForMember(member, idx);
-  });
-  return store;
-}
-
-const initialStore: TaskStoreMap = createInitialStore();
-
-const initialDeployLogs: DeployLog[] = [
-  {
-    id: 1,
-    taskTitle: "Pengecekan stok barang gudang",
-    taskType: "request",
-    fromName: "Talahudin",
-    fromRole: "Supervisor",
-    toName: "Angga",
-    toRole: "Staf",
-    deployedByName: "Talahudin",
-    deployedByRole: "Supervisor",
-    deployedAt: "16 Des 2026 • 10:30",
-  },
-];
-
-const TASKS_KEY = "qa_tasks_v1";
-const DEPLOY_LOGS_KEY = "qa_deploy_logs_v1";
-
-function getTasksSnapshot() {
-  return getLocalSnapshot(TASKS_KEY);
-}
-
-function getDeployLogsSnapshot() {
-  return getLocalSnapshot(DEPLOY_LOGS_KEY);
 }
 
 interface TaskStoreContextValue {
@@ -129,19 +54,47 @@ interface TaskStoreContextValue {
 const TaskStoreContext = createContext<TaskStoreContextValue | null>(null);
 
 export function TaskStoreProvider({ children }: { children: ReactNode }) {
-  const storeRaw = useSyncExternalStore(
-    subscribeLocalStore,
-    getTasksSnapshot,
-    getServerSnapshotNull
-  );
-  const logsRaw = useSyncExternalStore(
-    subscribeLocalStore,
-    getDeployLogsSnapshot,
-    getServerSnapshotNull
-  );
+  const [store, setStore] = useState<TaskStoreMap>({});
+  const [deployLogs, setDeployLogs] = useState<DeployLog[]>([]);
 
-  const store = parseLocalJson<TaskStoreMap>(storeRaw, initialStore);
-  const deployLogs = parseLocalJson<DeployLog[]>(logsRaw, initialDeployLogs);
+  useEffect(() => {
+    let active = true;
+    let lastStoreJson = "";
+    let lastLogsJson = "";
+
+    const syncTasks = () => {
+      fetch("/api/tasks", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
+          if (data.store) {
+            const nextStoreJson = JSON.stringify(data.store);
+            if (nextStoreJson !== lastStoreJson) {
+              lastStoreJson = nextStoreJson;
+              setStore(data.store);
+            }
+          }
+          if (data.deployLogs) {
+            const nextLogsJson = JSON.stringify(data.deployLogs);
+            if (nextLogsJson !== lastLogsJson) {
+              lastLogsJson = nextLogsJson;
+              setDeployLogs(data.deployLogs);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncTasks();
+    const timer = setInterval(syncTasks, 3000);
+    window.addEventListener("focus", syncTasks);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncTasks);
+    };
+  }, []);
 
   const getTasks = (slug: string, type: "request" | "rutin"): TaskRow[] => {
     return store[slug]?.[type] ?? [];
@@ -152,15 +105,72 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
     type: "request" | "rutin",
     updater: (prev: TaskRow[]) => TaskRow[]
   ) => {
-    const current = store[slug] ?? { request: [], rutin: [] };
-    const nextStore: TaskStoreMap = {
-      ...store,
-      [slug]: {
-        ...current,
-        [type]: updater(current[type]),
-      },
-    };
-    writeLocalStore(TASKS_KEY, nextStore);
+    const prevList = store[slug]?.[type] ?? [];
+    const nextList = updater(prevList);
+
+    // Update UI optimistically
+    setStore((prev) => {
+      const current = prev[slug] ?? { request: [], rutin: [] };
+      return {
+        ...prev,
+        [slug]: {
+          ...current,
+          [type]: nextList,
+        },
+      };
+    });
+
+    // Sync diff to MySQL
+    const prevIds = new Set(prevList.map((t) => t.id));
+    const nextIds = new Set(nextList.map((t) => t.id));
+
+    // Added tasks
+    for (const row of nextList) {
+      if (!prevIds.has(row.id)) {
+        const tempId = row.id;
+        fetch("/api/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ memberSlug: slug, type, ...row }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.id) {
+              setStore((prev) => {
+                const cur = prev[slug] ?? { request: [], rutin: [] };
+                return {
+                  ...prev,
+                  [slug]: {
+                    ...cur,
+                    [type]: cur[type].map((item) =>
+                      item.id === tempId ? { ...item, id: data.id } : item
+                    ),
+                  },
+                };
+              });
+            }
+          })
+          .catch(() => {});
+      } else {
+        const oldRow = prevList.find((t) => t.id === row.id);
+        if (oldRow && JSON.stringify(oldRow) !== JSON.stringify(row)) {
+          fetch("/api/tasks", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(row),
+          }).catch(() => {});
+        }
+      }
+    }
+
+    // Deleted tasks
+    for (const oldRow of prevList) {
+      if (!nextIds.has(oldRow.id)) {
+        fetch(`/api/tasks?id=${oldRow.id}`, { method: "DELETE" }).catch(
+          () => {}
+        );
+      }
+    }
   };
 
   const deployTask: TaskStoreContextValue["deployTask"] = ({
@@ -179,43 +189,47 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
     const taskToMove = sourceList.find((t) => t.id === taskId);
     if (!taskToMove || fromSlug === toSlug) return;
 
-    const fromData = store[fromSlug] ?? { request: [], rutin: [] };
-    const toData = store[toSlug] ?? { request: [], rutin: [] };
+    setStore((prev) => {
+      const fromData = prev[fromSlug] ?? { request: [], rutin: [] };
+      const toData = prev[toSlug] ?? { request: [], rutin: [] };
+      return {
+        ...prev,
+        [fromSlug]: {
+          ...fromData,
+          [type]: fromData[type].filter((t) => t.id !== taskId),
+        },
+        [toSlug]: {
+          ...toData,
+          [type]: [taskToMove, ...toData[type]],
+        },
+      };
+    });
 
-    const nextStore: TaskStoreMap = {
-      ...store,
-      [fromSlug]: {
-        ...fromData,
-        [type]: fromData[type].filter((t) => t.id !== taskId),
-      },
-      [toSlug]: {
-        ...toData,
-        [type]: [{ ...taskToMove, id: Date.now() }, ...toData[type]],
-      },
-    };
-    writeLocalStore(TASKS_KEY, nextStore);
-
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(
-      now.getMinutes()
-    ).padStart(2, "0")}`;
-
-    const nextLogs: DeployLog[] = [
-      {
-        id: Date.now(),
+    fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "deploy",
+        taskId,
         taskTitle: taskToMove.namaTugas,
-        taskType: type,
+        type,
+        fromSlug,
         fromName,
         fromRole,
+        toSlug,
         toName,
         toRole,
         deployedByName,
         deployedByRole,
-        deployedAt: `Hari ini • ${timeStr}`,
-      },
-      ...deployLogs,
-    ];
-    writeLocalStore(DEPLOY_LOGS_KEY, nextLogs);
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.log) {
+          setDeployLogs((prev) => [data.log, ...prev]);
+        }
+      })
+      .catch(() => {});
   };
 
   return (

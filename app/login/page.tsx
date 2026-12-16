@@ -35,9 +35,9 @@ export default function LoginPage() {
     setTilt({ rotateX: 0, rotateY: 0, glowX: 50, glowY: 50 });
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const res = login(username, password);
+    const res = await login(username, password);
     setStatusMsg({ ok: res.ok, text: res.message });
     if (res.ok) {
       router.push("/");

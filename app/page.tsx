@@ -6,6 +6,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import UserAvatar from "./components/UserAvatar";
 import { useFeed } from "./context/FeedContext";
 import { useUser } from "./context/UserContext";
+import { compressImageFile } from "./lib/localStore";
 
 export default function Home() {
   const { users, currentUser } = useUser();
@@ -22,16 +23,15 @@ export default function Home() {
     setOpenComments((prev) => ({ ...prev, [postId]: !prev[postId] }));
   };
 
-  const handleImageChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFile(file);
+      setImageUrl(compressed);
+    } catch {
+      // ignore invalid image
+    }
   };
 
   const handlePublish = (e: FormEvent<HTMLFormElement>) => {

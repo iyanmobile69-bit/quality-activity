@@ -44,9 +44,9 @@ export default function UserManagementPage() {
     );
   }
 
-  const handleAddUser = (e: FormEvent<HTMLFormElement>) => {
+  const handleAddUser = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const res = addUser({ name, email, role, password });
+    const res = await addUser({ name, email, role, password });
     setFeedback(res.message);
     if (res.ok) {
       setName("");
@@ -56,9 +56,9 @@ export default function UserManagementPage() {
     }
   };
 
-  const handleConfirmReset = (id: number, userName: string) => {
+  const handleConfirmReset = async (id: number, userName: string) => {
     const candidate = newPassword.trim() || "123456";
-    const res = resetPassword(id, candidate);
+    const res = await resetPassword(id, candidate);
     if (!res.ok) {
       setFeedback(res.message);
       return;

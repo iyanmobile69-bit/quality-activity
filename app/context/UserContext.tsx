@@ -3,6 +3,8 @@
 import {
   createContext,
   useContext,
+  useEffect,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -28,15 +30,7 @@ export interface UserAccount {
   avatarUrl?: string;
 }
 
-function toSlug(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-const initialUsers: UserAccount[] = ALL_MEMBERS.map((member, index) => ({
+const fallbackUsers: UserAccount[] = ALL_MEMBERS.map((member, index) => ({
   id: index + 1,
   slug: member.slug,
   name: member.name,
@@ -46,7 +40,6 @@ const initialUsers: UserAccount[] = ALL_MEMBERS.map((member, index) => ({
 }));
 
 const SESSION_KEY = "qa_current_user_id";
-const USERS_KEY = "qa_users_v1";
 const STORE_EVENT = "qa-store-update";
 
 function subscribeStore(callback: () => void) {
@@ -62,97 +55,99 @@ function getSessionSnapshot(): string | null {
   return window.localStorage.getItem(SESSION_KEY);
 }
 
-function getUsersSnapshot(): string | null {
-  return window.localStorage.getItem(USERS_KEY);
-}
-
 function getServerNull(): null {
   return null;
-}
-
-function parseUsers(raw: string | null): UserAccount[] {
-  if (!raw) return initialUsers;
-  try {
-    const parsed = JSON.parse(raw) as UserAccount[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : initialUsers;
-  } catch {
-    return initialUsers;
-  }
 }
 
 interface UserContextValue {
   users: UserAccount[];
   currentUser: UserAccount | null;
-  login: (username: string, password: string) => {
-    ok: boolean;
-    message: string;
-    slug?: string;
-  };
+  login: (
+    username: string,
+    password: string
+  ) => Promise<{ ok: boolean; message: string; slug?: string }>;
   logout: () => void;
   addUser: (input: {
     name: string;
     email: string;
     role: UserRole;
     password: string;
-  }) => { ok: boolean; message: string };
+  }) => Promise<{ ok: boolean; message: string }>;
   deleteUser: (id: number) => void;
   updateUserRole: (id: number, role: UserRole) => void;
-  resetPassword: (id: number, newPassword: string) => {
-    ok: boolean;
-    message: string;
-  };
+  resetPassword: (
+    id: number,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message: string }>;
   changeOwnPassword: (
     id: number,
     oldPassword: string,
     newPassword: string
-  ) => { ok: boolean; message: string };
+  ) => Promise<{ ok: boolean; message: string }>;
   updateAvatar: (id: number, avatarUrl?: string) => void;
 }
 
 const UserContext = createContext<UserContextValue | null>(null);
 
 export function UserProvider({ children }: { children: ReactNode }) {
+  const [users, setUsers] = useState<UserAccount[]>(fallbackUsers);
+
   const sessionRaw = useSyncExternalStore(
     subscribeStore,
     getSessionSnapshot,
     getServerNull
   );
-  const usersRaw = useSyncExternalStore(
-    subscribeStore,
-    getUsersSnapshot,
-    getServerNull
-  );
 
-  const users = parseUsers(usersRaw);
+  useEffect(() => {
+    let active = true;
+    let lastJson = "";
+
+    const syncUsers = () => {
+      fetch("/api/users", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data?.users) return;
+          const nextJson = JSON.stringify(data.users);
+          if (nextJson !== lastJson) {
+            lastJson = nextJson;
+            setUsers(data.users);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncUsers();
+    const timer = setInterval(syncUsers, 3000);
+    window.addEventListener("focus", syncUsers);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncUsers);
+    };
+  }, []);
+
   const currentUserId = sessionRaw ? Number(sessionRaw) : null;
   const currentUser = users.find((u) => u.id === currentUserId) ?? null;
 
-  const persistUsers = (nextUsers: UserAccount[]) => {
-    window.localStorage.setItem(USERS_KEY, JSON.stringify(nextUsers));
-    window.dispatchEvent(new Event(STORE_EVENT));
-  };
-
-  const login = (username: string, password: string) => {
-    const exactInput = username.trim();
-    if (password.length < 6) {
-      return { ok: false, message: "Password minimal 6 karakter." };
+  const login: UserContextValue["login"] = async (username, password) => {
+    const res = await fetch("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "login", username, password }),
+    });
+    const data = await res.json();
+    if (!data.ok || !data.user) {
+      return { ok: false, message: data.message || "Gagal login." };
     }
-    const userByName = users.find(
-      (u) => u.name === exactInput || u.email === exactInput
+    setUsers((prev) =>
+      prev.some((u) => u.id === data.user.id)
+        ? prev.map((u) => (u.id === data.user.id ? data.user : u))
+        : [...prev, data.user]
     );
-    if (!userByName) {
-      return { ok: false, message: "Username tidak ditemukan." };
-    }
-    if (userByName.password !== password) {
-      return { ok: false, message: "Password salah, silahkan coba lagi." };
-    }
-    window.localStorage.setItem(SESSION_KEY, String(userByName.id));
+    window.localStorage.setItem(SESSION_KEY, String(data.user.id));
     window.dispatchEvent(new Event(STORE_EVENT));
-    return {
-      ok: true,
-      message: `Berhasil masuk sebagai ${userByName.name} (${userByName.role}).`,
-      slug: userByName.slug,
-    };
+    return { ok: true, message: data.message, slug: data.user.slug };
   };
 
   const logout = () => {
@@ -160,86 +155,83 @@ export function UserProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new Event(STORE_EVENT));
   };
 
-  const addUser = (input: {
-    name: string;
-    email: string;
-    role: UserRole;
-    password: string;
-  }) => {
-    const name = input.name.trim();
-    const email = input.email.trim().toLowerCase();
-    if (!name || !email) {
-      return { ok: false, message: "Nama dan email wajib diisi." };
+  const addUser: UserContextValue["addUser"] = async (input) => {
+    const res = await fetch("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const data = await res.json();
+    if (data.ok && data.user) {
+      setUsers((prev) => [...prev, data.user]);
     }
-    if (users.some((u) => u.email.toLowerCase() === email)) {
-      return { ok: false, message: "Email sudah terdaftar." };
-    }
-    const baseSlug = toSlug(name) || `user-${Date.now()}`;
-    const slug = users.some((u) => u.slug === baseSlug)
-      ? `${baseSlug}-${Date.now()}`
-      : baseSlug;
-
-    const pwd = input.password.trim() || "123456";
-    if (pwd.length < 6) {
-      return { ok: false, message: "Password minimal 6 karakter." };
-    }
-
-    const newUser: UserAccount = {
-      id: Date.now(),
-      slug,
-      name,
-      email,
-      role: input.role,
-      password: pwd,
-    };
-    persistUsers([...users, newUser]);
-    return { ok: true, message: `User ${name} berhasil ditambahkan.` };
+    return { ok: Boolean(data.ok), message: data.message || "Gagal menambah user." };
   };
 
   const deleteUser = (id: number) => {
     if (id === currentUserId) return;
-    persistUsers(users.filter((u) => u.id !== id));
+    setUsers((prev) => prev.filter((u) => u.id !== id));
+    fetch(`/api/users?id=${id}`, { method: "DELETE" }).catch(() => {});
   };
 
   const updateUserRole = (id: number, role: UserRole) => {
-    persistUsers(users.map((u) => (u.id === id ? { ...u, role } : u)));
+    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, role } : u)));
+    fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "role", id, role }),
+    }).catch(() => {});
   };
 
-  const resetPassword = (id: number, newPassword: string) => {
-    const trimmed = newPassword.trim();
-    if (trimmed.length < 6) {
-      return { ok: false, message: "Password minimal 6 karakter." };
-    }
-    persistUsers(
-      users.map((u) => (u.id === id ? { ...u, password: trimmed } : u))
-    );
-    return { ok: true, message: "Password berhasil direset." };
-  };
-
-  const changeOwnPassword = (
-    id: number,
-    oldPassword: string,
-    newPassword: string
+  const resetPassword: UserContextValue["resetPassword"] = async (
+    id,
+    newPassword
   ) => {
-    const user = users.find((u) => u.id === id);
-    if (!user) {
-      return { ok: false, message: "User tidak ditemukan." };
+    const res = await fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "resetPassword", id, newPassword }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === id ? { ...u, password: newPassword.trim() } : u))
+      );
     }
-    if (user.password !== oldPassword) {
-      return { ok: false, message: "Password sebelumnya salah." };
+    return { ok: Boolean(data.ok), message: data.message || "Gagal reset password." };
+  };
+
+  const changeOwnPassword: UserContextValue["changeOwnPassword"] = async (
+    id,
+    oldPassword,
+    newPassword
+  ) => {
+    const res = await fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "changeOwnPassword",
+        id,
+        oldPassword,
+        newPassword,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === id ? { ...u, password: newPassword.trim() } : u))
+      );
     }
-    const trimmed = newPassword.trim();
-    if (trimmed.length < 6) {
-      return { ok: false, message: "Password baru minimal 6 karakter." };
-    }
-    persistUsers(
-      users.map((u) => (u.id === id ? { ...u, password: trimmed } : u))
-    );
-    return { ok: true, message: "Password berhasil diganti." };
+    return { ok: Boolean(data.ok), message: data.message || "Gagal mengganti password." };
   };
 
   const updateAvatar = (id: number, avatarUrl?: string) => {
-    persistUsers(users.map((u) => (u.id === id ? { ...u, avatarUrl } : u)));
+    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, avatarUrl } : u)));
+    fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "avatar", id, avatarUrl }),
+    }).catch(() => {});
   };
 
   return (

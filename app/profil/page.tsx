@@ -49,7 +49,7 @@ function renderEditedSquareDataUrl(
       const dy = (size - drawH) / 2 + offsetY * ratio;
 
       ctx.drawImage(img, dx, dy, drawW, drawH);
-      resolve(canvas.toDataURL("image/png"));
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
     };
     img.onerror = () => resolve(src);
     img.src = src;
@@ -187,7 +187,7 @@ export default function ProfilPage() {
     }));
   };
 
-  const handlePasswordSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handlePasswordSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
       setPwdMsg({
@@ -196,7 +196,7 @@ export default function ProfilPage() {
       });
       return;
     }
-    const res = changeOwnPassword(currentUser.id, oldPassword, newPassword);
+    const res = await changeOwnPassword(currentUser.id, oldPassword, newPassword);
     setPwdMsg({ ok: res.ok, text: res.message });
     if (res.ok) {
       setOldPassword("");

@@ -2,20 +2,13 @@
 
 import { Plus, X } from "lucide-react";
 import {
+  useEffect,
   useState,
-  useSyncExternalStore,
   type ChangeEvent,
   type FormEvent,
 } from "react";
 import { useUser } from "../../context/UserContext";
-import {
-  getLocalSnapshot,
-  getServerSnapshotNull,
-  nextId,
-  parseLocalJson,
-  subscribeLocalStore,
-  writeLocalStore,
-} from "../../lib/localStore";
+import { compressImageFile } from "../../lib/localStore";
 
 interface QualityDinasEntry {
   id: number;
@@ -43,27 +36,6 @@ interface QualityDinasEntry {
   createdBy: string;
 }
 
-const initialEntries: QualityDinasEntry[] = [
-  {
-    id: 1,
-    namaBertugas: "Rendi, Angga, Salam",
-    memberNonQa: "Budi S",
-    tanggalKunjungan: "2026-12-16",
-    tujuanKunjungan: "Verifikasi & Repair Part NG di Line Customer",
-    partNomor: "PN-8842-A",
-    namaPart: "Bracket Mounting Front",
-    model: "K1A-2026",
-    customer: "PT Astra Komponen",
-    detailProblem: "Terdapat goresan pada permukaan mounting bagian kanan.",
-    stokPartCustomer: 120,
-    jumlahNgRepair: 8,
-    jumlahNgSamaCustomer: 3,
-    analisisSingkat: "Terjadi gesekan saat proses packing sebelum pengiriman.",
-    remarks: "Sudah dilakukan repair dan penambahan pelindung busa.",
-    createdBy: "Akrimni",
-  },
-];
-
 type PhotoField =
   | "fotoStdlKwitansi"
   | "fotoSebelumRepair"
@@ -77,27 +49,46 @@ const PHOTO_FIELDS: { key: PhotoField; label: string }[] = [
   { key: "fotoLainnya", label: "4. Foto Lainnya" },
 ];
 
-const QUALITY_KEY = "qa_quality_dinas_v1";
-
-function getQualitySnapshot() {
-  return getLocalSnapshot(QUALITY_KEY);
-}
-
 export default function InputQualityDinasPage() {
   const { currentUser } = useUser();
-  const entriesRaw = useSyncExternalStore(
-    subscribeLocalStore,
-    getQualitySnapshot,
-    getServerSnapshotNull
-  );
-  const entries = parseLocalJson<QualityDinasEntry[]>(
-    entriesRaw,
-    initialEntries
-  );
+  const [entries, setEntries] = useState<QualityDinasEntry[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<number | null>(1);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
   const [filterTanggal, setFilterTanggal] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let lastJson = "";
+
+    const syncQuality = () => {
+      fetch("/api/quality-dinas", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data?.entries) return;
+          const nextJson = JSON.stringify(data.entries);
+          if (nextJson !== lastJson) {
+            const isFirstLoad = lastJson === "";
+            lastJson = nextJson;
+            setEntries(data.entries);
+            if (isFirstLoad && data.entries.length > 0) {
+              setExpandedId(data.entries[0].id);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncQuality();
+    const timer = setInterval(syncQuality, 3000);
+    window.addEventListener("focus", syncQuality);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncQuality);
+    };
+  }, []);
 
   // Bagian: Petugas & Kunjungan
   const [namaBertugas, setNamaBertugas] = useState("");
@@ -122,19 +113,18 @@ export default function InputQualityDinasPage() {
 
   const canDelete = currentUser?.role === "Manager";
 
-  const handlePhotoChange = (
+  const handlePhotoChange = async (
     key: PhotoField,
     e: ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPhotos((prev) => ({ ...prev, [key]: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFile(file);
+      setPhotos((prev) => ({ ...prev, [key]: compressed }));
+    } catch {
+      // ignore invalid image
+    }
   };
 
   const resetForm = () => {
@@ -155,12 +145,11 @@ export default function InputQualityDinasPage() {
     setPhotos({});
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!namaBertugas.trim() || !partNomor.trim() || !namaPart.trim()) return;
 
-    const newEntry: QualityDinasEntry = {
-      id: nextId(),
+    const payload = {
       namaBertugas: namaBertugas.trim(),
       memberNonQa: memberNonQa.trim() || "-",
       tanggalKunjungan,
@@ -179,7 +168,18 @@ export default function InputQualityDinasPage() {
       createdBy: currentUser?.name ?? "Guest",
     };
 
-    writeLocalStore(QUALITY_KEY, [newEntry, ...entries]);
+    const res = await fetch("/api/quality-dinas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    const newEntry: QualityDinasEntry = {
+      id: data.id || Date.now(),
+      ...payload,
+    };
+
+    setEntries((prev) => [newEntry, ...prev]);
     setExpandedId(newEntry.id);
     resetForm();
     setShowForm(false);
@@ -188,10 +188,8 @@ export default function InputQualityDinasPage() {
 
   const deleteEntry = (id: number) => {
     if (!canDelete) return;
-    writeLocalStore(
-      QUALITY_KEY,
-      entries.filter((item) => item.id !== id)
-    );
+    setEntries((prev) => prev.filter((item) => item.id !== id));
+    fetch(`/api/quality-dinas?id=${id}`, { method: "DELETE" }).catch(() => {});
   };
 
   return (

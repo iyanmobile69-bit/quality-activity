@@ -3,16 +3,10 @@
 import {
   createContext,
   useContext,
-  useSyncExternalStore,
+  useEffect,
+  useState,
   type ReactNode,
 } from "react";
-import {
-  getLocalSnapshot,
-  getServerSnapshotNull,
-  parseLocalJson,
-  subscribeLocalStore,
-  writeLocalStore,
-} from "../lib/localStore";
 import type { UserAccount } from "./UserContext";
 
 export interface FeedComment {
@@ -32,49 +26,8 @@ export interface FeedPost {
   content: string;
   imageUrl?: string;
   createdAt: string;
-  likes: string[]; // user slugs
+  likes: string[];
   comments: FeedComment[];
-}
-
-const initialPosts: FeedPost[] = [
-  {
-    id: 1,
-    authorSlug: "akrimni",
-    authorName: "Akrimni",
-    authorRole: "Manager",
-    title: "Update Target Mingguan Tim",
-    content:
-      "Halo semuanya, jangan lupa cek Tugas Request dan Tugas Rutin masing-masing hari ini ya. Jika ada kendala, silakan diskusikan di kolom komentar.",
-    createdAt: "16 Des 2026 • 09:00",
-    likes: ["akrimni", "dendi", "angga"],
-    comments: [
-      {
-        id: 101,
-        authorName: "Angga",
-        authorRole: "Staf",
-        text: "Siap Pak, tugas request sudah saya cek dan sedang dikerjakan.",
-        createdAt: "09:15",
-      },
-    ],
-  },
-  {
-    id: 2,
-    authorSlug: "talahudin",
-    authorName: "Talahudin",
-    authorRole: "Supervisor",
-    title: "Koordinasi Jadwal Evaluasi",
-    content:
-      "Jadwal evaluasi mingguan sudah tercatat di Kalender Kegiatan. Pastikan laporan pekerjaan sudah berstatus Closed sebelum pukul 17:00.",
-    createdAt: "16 Des 2026 • 13:30",
-    likes: ["talahudin", "budi-s"],
-    comments: [],
-  },
-];
-
-const FEED_KEY = "qa_feed_posts_v1";
-
-function getFeedSnapshot() {
-  return getLocalSnapshot(FEED_KEY);
 }
 
 interface FeedContextValue {
@@ -91,83 +44,116 @@ interface FeedContextValue {
 const FeedContext = createContext<FeedContextValue | null>(null);
 
 export function FeedProvider({ children }: { children: ReactNode }) {
-  const raw = useSyncExternalStore(
-    subscribeLocalStore,
-    getFeedSnapshot,
-    getServerSnapshotNull
-  );
-  const posts = parseLocalJson<FeedPost[]>(raw, initialPosts);
+  const [posts, setPosts] = useState<FeedPost[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    let lastJson = "";
+
+    const syncFeed = () => {
+      fetch("/api/feed", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data?.posts) return;
+          const nextJson = JSON.stringify(data.posts);
+          if (nextJson !== lastJson) {
+            lastJson = nextJson;
+            setPosts(data.posts);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncFeed();
+    const timer = setInterval(syncFeed, 3000);
+    window.addEventListener("focus", syncFeed);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncFeed);
+    };
+  }, []);
 
   const addPost = (
     user: UserAccount,
     input: { title: string; content: string; imageUrl?: string }
   ) => {
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(
-      now.getMinutes()
-    ).padStart(2, "0")}`;
-
-    const newPost: FeedPost = {
-      id: Date.now(),
-      authorSlug: user.slug,
-      authorName: user.name,
-      authorRole: user.role,
-      title: input.title.trim(),
-      content: input.content.trim(),
-      imageUrl: input.imageUrl,
-      createdAt: `Baru saja • ${timeStr}`,
-      likes: [],
-      comments: [],
-    };
-    writeLocalStore(FEED_KEY, [newPost, ...posts]);
+    fetch("/api/feed", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        authorSlug: user.slug,
+        authorName: user.name,
+        authorRole: user.role,
+        title: input.title,
+        content: input.content,
+        imageUrl: input.imageUrl,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.post) {
+          setPosts((prev) => [data.post, ...prev]);
+        }
+      })
+      .catch(() => {});
   };
 
   const toggleLike = (postId: number, userSlug: string) => {
-    const next = posts.map((post) => {
-      if (post.id !== postId) return post;
-      const alreadyLiked = post.likes.includes(userSlug);
-      return {
-        ...post,
-        likes: alreadyLiked
-          ? post.likes.filter((s) => s !== userSlug)
-          : [...post.likes, userSlug],
-      };
-    });
-    writeLocalStore(FEED_KEY, next);
+    setPosts((prev) =>
+      prev.map((post) => {
+        if (post.id !== postId) return post;
+        const alreadyLiked = post.likes.includes(userSlug);
+        return {
+          ...post,
+          likes: alreadyLiked
+            ? post.likes.filter((s) => s !== userSlug)
+            : [...post.likes, userSlug],
+        };
+      })
+    );
+
+    fetch("/api/feed", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ postId, userSlug }),
+    }).catch(() => {});
   };
 
   const addComment = (postId: number, user: UserAccount, text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(
-      now.getMinutes()
-    ).padStart(2, "0")}`;
 
-    const next = posts.map((post) => {
-      if (post.id !== postId) return post;
-      return {
-        ...post,
-        comments: [
-          ...post.comments,
-          {
-            id: Date.now(),
-            authorName: user.name,
-            authorRole: user.role,
-            text: trimmed,
-            createdAt: timeStr,
-          },
-        ],
-      };
-    });
-    writeLocalStore(FEED_KEY, next);
+    fetch("/api/feed", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "comment",
+        postId,
+        authorName: user.name,
+        authorRole: user.role,
+        text: trimmed,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.comment) {
+          setPosts((prev) =>
+            prev.map((post) =>
+              post.id === postId
+                ? { ...post, comments: [...post.comments, data.comment] }
+                : post
+            )
+          );
+        }
+      })
+      .catch(() => {});
   };
 
   const deletePost = (postId: number) => {
-    writeLocalStore(
-      FEED_KEY,
-      posts.filter((p) => p.id !== postId)
-    );
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    fetch(`/api/feed?id=${postId}`, { method: "DELETE" }).catch(() => {});
   };
 
   return (
