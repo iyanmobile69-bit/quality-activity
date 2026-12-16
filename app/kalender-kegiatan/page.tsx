@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useUser } from "../context/UserContext";
 
 interface CalendarEvent {
   id: number;
@@ -40,6 +41,12 @@ function formatReadableDate(dateKey: string): string {
 }
 
 export default function KalenderKegiatanPage() {
+  const { currentUser } = useUser();
+  const canManageCalendar =
+    currentUser?.role === "Manager" ||
+    currentUser?.role === "Supervisor" ||
+    currentUser?.role === "Foreman";
+
   const todayKey = "2026-12-16";
 
   const [viewYear, setViewYear] = useState(2026);
@@ -110,6 +117,7 @@ export default function KalenderKegiatanPage() {
 
   const handleAddEvent = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!canManageCalendar) return;
     const trimmed = eventTitle.trim();
     if (!trimmed) return;
 
@@ -136,6 +144,7 @@ export default function KalenderKegiatanPage() {
   };
 
   const deleteEvent = (id: number) => {
+    if (!canManageCalendar) return;
     setEvents((prev) => prev.filter((ev) => ev.id !== id));
     fetch(`/api/calendar?id=${id}`, { method: "DELETE" }).catch(() => {});
   };
@@ -248,37 +257,43 @@ export default function KalenderKegiatanPage() {
             </h3>
           </div>
 
-          <form onSubmit={handleAddEvent} className="mt-4 space-y-2.5">
-            <input
-              type="text"
-              value={eventTitle}
-              onChange={(e) => setEventTitle(e.target.value)}
-              placeholder="Nama kegiatan..."
-              className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
-            />
-            <input
-              type="text"
-              value={eventLocation}
-              onChange={(e) => setEventLocation(e.target.value)}
-              placeholder="Tempat / lokasi..."
-              className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
-            />
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={eventTime}
-                onChange={(e) => setEventTime(e.target.value)}
-                placeholder="Jam (cth: 10:00)"
-                className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
-              />
-              <button
-                type="submit"
-                className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
-              >
-                Simpan
-              </button>
-            </div>
-          </form>
+            {canManageCalendar ? (
+              <form onSubmit={handleAddEvent} className="mt-4 space-y-2.5">
+                <input
+                  type="text"
+                  value={eventTitle}
+                  onChange={(e) => setEventTitle(e.target.value)}
+                  placeholder="Nama kegiatan..."
+                  className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+                />
+                <input
+                  type="text"
+                  value={eventLocation}
+                  onChange={(e) => setEventLocation(e.target.value)}
+                  placeholder="Tempat / lokasi..."
+                  className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={eventTime}
+                    onChange={(e) => setEventTime(e.target.value)}
+                    placeholder="Jam (cth: 10:00)"
+                    className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+                  />
+                  <button
+                    type="submit"
+                    className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                  >
+                    Simpan
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="mt-4 rounded-xl border border-white/10 bg-zinc-950/50 px-3.5 py-2.5 text-xs text-zinc-400">
+                Hanya Manager, Supervisor, dan Foreman yang dapat menambah atau menghapus kegiatan.
+              </p>
+            )}
 
           <div className="mt-5 flex-1">
             <p className="mb-2.5 text-xs font-medium text-zinc-400">
@@ -303,13 +318,15 @@ export default function KalenderKegiatanPage() {
                         {ev.time} • {ev.location}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteEvent(ev.id)}
-                      className="shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
-                    >
-                      Hapus
-                    </button>
+                    {canManageCalendar && (
+                      <button
+                        type="button"
+                        onClick={() => deleteEvent(ev.id)}
+                        className="shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
+                      >
+                        Hapus
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
