@@ -132,6 +132,11 @@ async function initSchemaAndSeed() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
 
+  // Migrate existing @iyan-jr.com emails to @quality.com
+  await pool.query(
+    "UPDATE users SET email = REPLACE(email, '@iyan-jr.com', '@quality.com') WHERE email LIKE '%@iyan-jr.com'"
+  );
+
   // Seed initial users & data only if users table is empty
   const [userCountRows] = await pool.query<mysql.RowDataPacket[]>(
     "SELECT COUNT(*) AS cnt FROM users"
@@ -142,7 +147,7 @@ async function initSchemaAndSeed() {
     for (const member of ALL_MEMBERS) {
       await pool.query(
         "INSERT INTO users (slug, name, email, role, password) VALUES (?, ?, ?, ?, ?)",
-        [member.slug, member.name, `${member.slug}@iyan-jr.com`, member.role, "123456"]
+        [member.slug, member.name, `${member.slug}@quality.com`, member.role, "123456"]
       );
       await pool.query(
         `INSERT INTO tasks (member_slug, task_type, status, nama_tugas, sifat_pekerjaan, requester, requested_date, deadline_date, work_time_minutes, actual_achieved_date)

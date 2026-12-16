@@ -34,7 +34,7 @@ const fallbackUsers: UserAccount[] = ALL_MEMBERS.map((member, index) => ({
   id: index + 1,
   slug: member.slug,
   name: member.name,
-  email: `${member.slug}@iyan-jr.com`,
+  email: `${member.slug}@quality.com`,
   role: member.role,
   password: "123456",
 }));
