@@ -1,7 +1,6 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import TaskTablePage from "../../../components/TaskTablePage";
-import { ALL_MEMBERS, findMemberBySlug } from "../../../data/team";
+import MemberTaskView from "../../../components/MemberTaskView";
+import { ALL_MEMBERS } from "../../../data/team";
 
 export function generateStaticParams() {
   return ALL_MEMBERS.map((member) => ({ slug: member.slug }));
@@ -13,20 +12,7 @@ async function MemberTugasRequestContent({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const member = findMemberBySlug(slug);
-  if (!member) notFound();
-
-  return (
-    <TaskTablePage
-      badgeLabel={`${member.role} • ${member.name}`}
-      title={`Tugas Request — ${member.name}`}
-      subtitle={`Daftar permintaan tugas khusus untuk ${member.name} (${member.role}).`}
-      defaultRequester="Akrimni"
-      mode="request"
-      memberSlug={member.slug}
-      initialRows={[]}
-    />
-  );
+  return <MemberTaskView slug={slug} mode="request" />;
 }
 
 export default function MemberTugasRequestPage({

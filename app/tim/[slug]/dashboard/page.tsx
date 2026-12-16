@@ -1,7 +1,6 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import MemberDashboard from "../../../components/MemberDashboard";
-import { ALL_MEMBERS, findMemberBySlug } from "../../../data/team";
+import { ALL_MEMBERS } from "../../../data/team";
 
 export function generateStaticParams() {
   return ALL_MEMBERS.map((member) => ({ slug: member.slug }));
@@ -13,10 +12,7 @@ async function MemberDashboardContent({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const member = findMemberBySlug(slug);
-  if (!member) notFound();
-
-  return <MemberDashboard member={member} />;
+  return <MemberDashboard slug={slug} />;
 }
 
 export default function MemberDashboardPage({

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTaskStore } from "../context/TaskStoreContext";
 import { useUser } from "../context/UserContext";
-import type { TeamMember } from "../data/team";
+import { findMemberBySlug } from "../data/team";
 import type { SifatPekerjaan } from "./TaskTablePage";
 import UserAvatar from "./UserAvatar";
 
@@ -30,13 +30,16 @@ const SIFAT_LIST: { label: SifatPekerjaan; barColor: string; textColor: string }
   },
 ];
 
-export default function MemberDashboard({ member }: { member: TeamMember }) {
+export default function MemberDashboard({ slug }: { slug: string }) {
   const { getTasks } = useTaskStore();
   const { users } = useUser();
-  const liveMember = users.find((u) => u.slug === member.slug);
+  const userAccount = users.find((u) => u.slug === slug);
+  const liveMember = userAccount ?? findMemberBySlug(slug);
+  const memberName = liveMember?.name ?? slug;
+  const memberRole = liveMember?.role ?? "Staf";
 
-  const reqTasks = getTasks(member.slug, "request");
-  const rutTasks = getTasks(member.slug, "rutin");
+  const reqTasks = getTasks(slug, "request");
+  const rutTasks = getTasks(slug, "rutin");
   const allTasks = [...reqTasks, ...rutTasks];
 
   const totalTasks = allTasks.length;
@@ -52,33 +55,33 @@ export default function MemberDashboard({ member }: { member: TeamMember }) {
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <UserAvatar
-            src={liveMember?.avatarUrl}
-            alt={member.name}
+            src={userAccount?.avatarUrl}
+            alt={memberName}
             sizeClass="h-12 w-12 sm:h-14 sm:w-14"
             iconClass="h-6 w-6 sm:h-7 sm:w-7"
           />
           <div className="min-w-0">
             <span className="mb-2 inline-block rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-300 sm:px-4">
-              {member.role} • {member.name}
+              {memberRole} • {memberName}
             </span>
             <h1 className="break-words bg-gradient-to-r from-white via-zinc-200 to-zinc-400 bg-clip-text text-2xl font-bold tracking-tight text-transparent sm:text-4xl">
-              Dashboard — {member.name}
+              Dashboard — {memberName}
             </h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Ringkasan real-time Tugas Request dan Tugas Rutin milik {member.name}.
+              Ringkasan real-time Tugas Request dan Tugas Rutin milik {memberName}.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <Link
-            href={`/tim/${member.slug}/tugas-request`}
+            href={`/tim/${slug}/tugas-request`}
             className="rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-4 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
           >
             Buka Tugas Request
           </Link>
           <Link
-            href={`/tim/${member.slug}/tugas-rutin`}
+            href={`/tim/${slug}/tugas-rutin`}
             className="rounded-xl border border-cyan-400/30 bg-cyan-500/15 px-4 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
           >
             Buka Tugas Rutin
@@ -133,7 +136,7 @@ export default function MemberDashboard({ member }: { member: TeamMember }) {
       {/* Distribusi Sifat Pekerjaan */}
       <div className="mb-8 rounded-2xl border border-white/10 bg-zinc-900/70 p-5 backdrop-blur-xl">
         <h2 className="mb-4 text-base font-semibold text-white">
-          Distribusi Sifat Pekerjaan ({member.name})
+          Distribusi Sifat Pekerjaan ({memberName})
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {SIFAT_LIST.map((item) => {
@@ -173,7 +176,7 @@ export default function MemberDashboard({ member }: { member: TeamMember }) {
               Tugas Request ({reqTasks.length})
             </h2>
             <Link
-              href={`/tim/${member.slug}/tugas-request`}
+              href={`/tim/${slug}/tugas-request`}
               className="text-xs font-medium text-indigo-300 hover:underline"
             >
               Kelola →
@@ -217,7 +220,7 @@ export default function MemberDashboard({ member }: { member: TeamMember }) {
               Tugas Rutin ({rutTasks.length})
             </h2>
             <Link
-              href={`/tim/${member.slug}/tugas-rutin`}
+              href={`/tim/${slug}/tugas-rutin`}
               className="text-xs font-medium text-cyan-300 hover:underline"
             >
               Kelola →
