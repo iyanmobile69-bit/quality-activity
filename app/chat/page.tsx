@@ -92,7 +92,7 @@ export default function ChatPage() {
       <div className="grid h-[calc(100vh-12.5rem)] min-h-[460px] overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/75 backdrop-blur-xl md:grid-cols-3">
         {/* Daftar Kontak (terbaru di paling atas) */}
         <div
-          className={`flex flex-col border-r border-white/10 ${
+          className={`flex h-full min-h-0 flex-col border-r border-white/10 ${
             mobileShowRoom ? "hidden md:flex" : "flex"
           }`}
         >
@@ -199,7 +199,7 @@ export default function ChatPage() {
 
         {/* Ruang Chat */}
         <div
-          className={`flex flex-col md:col-span-2 ${
+          className={`flex h-full min-h-0 flex-col md:col-span-2 ${
             mobileShowRoom ? "flex" : "hidden md:flex"
           }`}
         >

@@ -101,6 +101,13 @@ export default function TaskTablePage({
     !memberSlug ||
     (Boolean(currentUser) &&
       (currentUser?.slug === memberSlug || currentUser?.role === "Manager"));
+  const canEditTask =
+    !memberSlug ||
+    (Boolean(currentUser) &&
+      (currentUser?.slug === memberSlug ||
+        currentUser?.role === "Manager" ||
+        currentUser?.role === "Supervisor" ||
+        currentUser?.role === "Foreman"));
   const availableTargets = users.filter((u) => u.slug !== memberSlug);
 
   const rows = memberSlug ? store.getTasks(memberSlug, mode) : localRows;
@@ -144,6 +151,7 @@ export default function TaskTablePage({
     field: K,
     value: TaskRow[K]
   ) => {
+    if (!canEditTask) return;
     setRows((prev) =>
       prev.map((row) => {
         if (row.id !== id) return row;
@@ -288,6 +296,17 @@ export default function TaskTablePage({
         </div>
       )}
 
+      {/* Info Read-Only jika tidak memiliki hak edit tugas orang lain */}
+      {memberSlug && currentUser && !canEditTask && (
+        <div className="mb-4 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+          Mode lihat saja: Anda tidak dapat mengedit tugas milik{" "}
+          <span className="font-semibold text-white">
+            {currentOwner?.name ?? memberSlug}
+          </span>{" "}
+          (hanya pemilik tugas, Manager, Supervisor, atau Foreman yang dapat mengedit).
+        </div>
+      )}
+
       {/* Notifikasi Deploy */}
       {deployNotice && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-4 py-3 text-xs text-cyan-200">
@@ -357,11 +376,14 @@ export default function TaskTablePage({
                     <td className="px-3 py-3">
                       <select
                         value={row.status}
+                        disabled={!canEditTask}
                         onChange={(e) =>
                           updateRow(row.id, "status", e.target.value as TaskStatus)
                         }
                         aria-label={`Status untuk ${row.namaTugas}`}
-                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold outline-none transition ${
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold outline-none transition disabled:cursor-not-allowed disabled:opacity-75 ${
+                          canEditTask ? "cursor-pointer" : ""
+                        } ${
                           row.status === "Open"
                             ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
                             : "border-zinc-500/30 bg-zinc-700/30 text-zinc-300"
@@ -379,16 +401,18 @@ export default function TaskTablePage({
                       <input
                         type="text"
                         value={row.namaTugas}
+                        disabled={!canEditTask}
                         onChange={(e) =>
                           updateRow(row.id, "namaTugas", e.target.value)
                         }
                         aria-label="Nama Tugas"
-                        className="w-full min-w-[160px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-zinc-100 outline-none transition focus:border-white/15 focus:bg-zinc-950/70"
+                        className="w-full min-w-[160px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-zinc-100 outline-none transition focus:border-white/15 focus:bg-zinc-950/70 disabled:cursor-not-allowed disabled:opacity-80"
                       />
                     </td>
                     <td className="px-3 py-3">
                       <select
                         value={row.sifatPekerjaan}
+                        disabled={!canEditTask}
                         onChange={(e) =>
                           updateRow(
                             row.id,
@@ -397,7 +421,9 @@ export default function TaskTablePage({
                           )
                         }
                         aria-label={`Sifat Pekerjaan untuk ${row.namaTugas}`}
-                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium outline-none transition ${
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium outline-none transition disabled:cursor-not-allowed disabled:opacity-75 ${
+                          canEditTask ? "cursor-pointer" : ""
+                        } ${
                           SIFAT_BADGE[row.sifatPekerjaan]
                         }`}
                       >
@@ -415,6 +441,7 @@ export default function TaskTablePage({
                     <td className="px-3 py-3">
                       <select
                         value={row.requester}
+                        disabled={!canEditTask}
                         onChange={(e) =>
                           updateRow(
                             row.id,
@@ -423,7 +450,9 @@ export default function TaskTablePage({
                           )
                         }
                         aria-label={`Requester untuk ${row.namaTugas}`}
-                        className="cursor-pointer rounded-lg border border-white/10 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-200 outline-none transition focus:border-indigo-400/70"
+                        className={`rounded-lg border border-white/10 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-200 outline-none transition focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-75 ${
+                          canEditTask ? "cursor-pointer" : ""
+                        }`}
                       >
                         {REQUESTER_OPTIONS.map((req) => (
                           <option key={req} value={req} className="bg-zinc-900">
@@ -437,22 +466,26 @@ export default function TaskTablePage({
                         <input
                           type="text"
                           value={row.requestedDate}
+                          disabled={!canEditTask}
                           onChange={(e) =>
                             updateRow(row.id, "requestedDate", e.target.value)
                           }
                           placeholder="Contoh: Setiap Hari 08:00"
                           aria-label={`Waktu Pekerjaan untuk ${row.namaTugas}`}
-                          className="w-full min-w-[150px] rounded-lg border border-white/10 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-indigo-400/70"
+                          className="w-full min-w-[150px] rounded-lg border border-white/10 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-75"
                         />
                       ) : (
                         <input
                           type="date"
                           value={row.requestedDate}
+                          disabled={!canEditTask}
                           onChange={(e) =>
                             updateRow(row.id, "requestedDate", e.target.value)
                           }
                           aria-label={`Requested Date untuk ${row.namaTugas}`}
-                          className="cursor-pointer rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 font-mono text-xs text-zinc-200 outline-none focus:border-indigo-400/70"
+                          className={`rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 font-mono text-xs text-zinc-200 outline-none focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-75 ${
+                            canEditTask ? "cursor-pointer" : ""
+                          }`}
                         />
                       )}
                     </td>
@@ -462,11 +495,14 @@ export default function TaskTablePage({
                           <input
                             type="date"
                             value={row.deadlineDate}
+                            disabled={!canEditTask}
                             onChange={(e) =>
                               updateRow(row.id, "deadlineDate", e.target.value)
                             }
                             aria-label={`Deadline Date untuk ${row.namaTugas}`}
-                            className="cursor-pointer rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 font-mono text-xs text-zinc-200 outline-none focus:border-indigo-400/70"
+                            className={`rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 font-mono text-xs text-zinc-200 outline-none focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-75 ${
+                              canEditTask ? "cursor-pointer" : ""
+                            }`}
                           />
                         </td>
                         <td className="px-3 py-3 text-right">
@@ -474,6 +510,7 @@ export default function TaskTablePage({
                             type="number"
                             min={0}
                             value={row.workTimeMinutes}
+                            disabled={!canEditTask}
                             onChange={(e) =>
                               updateRow(
                                 row.id,
@@ -482,18 +519,21 @@ export default function TaskTablePage({
                               )
                             }
                             aria-label={`Work-Time untuk ${row.namaTugas}`}
-                            className="w-20 rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 text-right font-mono text-xs text-cyan-300 outline-none focus:border-indigo-400/70"
+                            className="w-20 rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 text-right font-mono text-xs text-cyan-300 outline-none focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-75"
                           />
                         </td>
                         <td className="px-3 py-3">
                           <input
                             type="date"
                             value={row.actualAchievedDate}
+                            disabled={!canEditTask}
                             onChange={(e) =>
                               updateRow(row.id, "actualAchievedDate", e.target.value)
                             }
                             aria-label={`Actual Achieved Date untuk ${row.namaTugas}`}
-                            className="cursor-pointer rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 font-mono text-xs text-zinc-200 outline-none focus:border-indigo-400/70"
+                            className={`rounded-lg border border-white/10 bg-zinc-950/70 px-2 py-1.5 font-mono text-xs text-zinc-200 outline-none focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-75 ${
+                              canEditTask ? "cursor-pointer" : ""
+                            }`}
                           />
                         </td>
                       </>
