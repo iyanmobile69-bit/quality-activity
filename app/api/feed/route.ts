@@ -136,6 +136,15 @@ export async function PATCH(req: Request) {
     const pool = getPool();
     const body = await req.json();
     const postId = Number(body.postId);
+
+    if (body.action === "editPost") {
+      await pool.query(
+        "UPDATE feed_posts SET title = ?, content = ? WHERE id = ?",
+        [String(body.title || ""), String(body.content || ""), postId]
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     const userSlug = String(body.userSlug);
 
     const [rows] = await pool.query<mysql.RowDataPacket[]>(

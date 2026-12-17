@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import AuthShell from "./components/AuthShell";
+import { ChatProvider } from "./context/ChatContext";
 import { FeedProvider } from "./context/FeedContext";
+import { NotificationProvider } from "./context/NotificationContext";
 import { TaskStoreProvider } from "./context/TaskStoreContext";
 import { UserProvider } from "./context/UserContext";
 import "./globals.css";
@@ -47,7 +49,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <UserProvider>
           <TaskStoreProvider>
             <FeedProvider>
-              <AuthShell>{children}</AuthShell>
+              <ChatProvider>
+                <NotificationProvider>
+                  <AuthShell>{children}</AuthShell>
+                </NotificationProvider>
+              </ChatProvider>
             </FeedProvider>
           </TaskStoreProvider>
         </UserProvider>

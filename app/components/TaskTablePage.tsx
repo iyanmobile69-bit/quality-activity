@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useTaskStore } from "../context/TaskStoreContext";
 import { useUser } from "../context/UserContext";
+import ActionMenu from "./ActionMenu";
 
 export type TaskStatus = "Open" | "Closed";
 
@@ -85,6 +86,7 @@ export default function TaskTablePage({
     href: string;
     targetName: string;
   } | null>(null);
+  const [pendingDeployRow, setPendingDeployRow] = useState<TaskRow | null>(null);
 
   const currentOwner = users.find((u) => u.slug === memberSlug);
   const canAddTask =
@@ -527,7 +529,7 @@ export default function TaskTablePage({
                             </select>
                             <button
                               type="button"
-                              onClick={() => handleDeploy(row)}
+                              onClick={() => setPendingDeployRow(row)}
                               className="shrink-0 cursor-pointer rounded-lg border border-indigo-400/30 bg-indigo-500/20 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/35"
                             >
                               Deploy
@@ -544,13 +546,7 @@ export default function TaskTablePage({
                     )}
                     <td className="px-4 py-3.5 text-center">
                       {canDeleteTask ? (
-                        <button
-                          type="button"
-                          onClick={() => deleteRow(row.id)}
-                          className="cursor-pointer rounded-lg px-2.5 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
-                        >
-                          Hapus
-                        </button>
+                        <ActionMenu onDelete={() => deleteRow(row.id)} />
                       ) : (
                         <span
                           title="Hanya pemilik tugas atau Manager yang dapat menghapus"
@@ -567,6 +563,57 @@ export default function TaskTablePage({
           </table>
         </div>
       </div>
+
+      {/* Modal Konfirmasi Deploy */}
+      {pendingDeployRow &&
+        (() => {
+          const targetSlug =
+            deployTargets[pendingDeployRow.id] ??
+            availableTargets[0]?.slug ??
+            "";
+          const targetUser = users.find((u) => u.slug === targetSlug);
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm">
+              <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-zinc-900/95 p-6 text-center shadow-2xl">
+                <h2 className="text-base font-bold text-white">
+                  Konfirmasi Deploy Tugas
+                </h2>
+                <p className="mt-2 text-sm text-zinc-300">
+                  Apakah anda yakin ingin mengoper tugas{" "}
+                  <span className="font-semibold text-white">
+                    &ldquo;{pendingDeployRow.namaTugas}&rdquo;
+                  </span>{" "}
+                  ke{" "}
+                  <span className="font-semibold text-cyan-300">
+                    {targetUser
+                      ? `${targetUser.name} (${targetUser.role})`
+                      : "karyawan tujuan"}
+                  </span>
+                  ?
+                </p>
+                <div className="mt-5 flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPendingDeployRow(null)}
+                    className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-zinc-300 transition hover:bg-white/10"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleDeploy(pendingDeployRow);
+                      setPendingDeployRow(null);
+                    }}
+                    className="cursor-pointer rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-500/25 transition hover:opacity-90"
+                  >
+                    Ya, Deploy
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </section>
   );
 }

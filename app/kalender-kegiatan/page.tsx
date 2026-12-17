@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import ActionMenu from "../components/ActionMenu";
 import { useUser } from "../context/UserContext";
 
 interface CalendarEvent {
@@ -57,6 +58,10 @@ export default function KalenderKegiatanPage() {
   const [eventTitle, setEventTitle] = useState("");
   const [eventTime, setEventTime] = useState("");
   const [eventLocation, setEventLocation] = useState("");
+  const [editingEventId, setEditingEventId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editLocation, setEditLocation] = useState("");
+  const [editTime, setEditTime] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -129,6 +134,9 @@ export default function KalenderKegiatanPage() {
         title: trimmed,
         time: eventTime.trim() || "Sepanjang hari",
         location: eventLocation.trim() || "-",
+        actorSlug: currentUser?.slug ?? "",
+        actorName: currentUser?.name ?? "",
+        actorRole: currentUser?.role ?? "",
       }),
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -147,6 +155,32 @@ export default function KalenderKegiatanPage() {
     if (!canManageCalendar) return;
     setEvents((prev) => prev.filter((ev) => ev.id !== id));
     fetch(`/api/calendar?id=${id}`, { method: "DELETE" }).catch(() => {});
+  };
+
+  const saveEditEvent = (id: number) => {
+    if (!canManageCalendar || !editTitle.trim()) return;
+    const nextTitle = editTitle.trim();
+    const nextTime = editTime.trim() || "Sepanjang hari";
+    const nextLoc = editLocation.trim() || "-";
+
+    setEvents((prev) =>
+      prev.map((ev) =>
+        ev.id === id
+          ? { ...ev, title: nextTitle, time: nextTime, location: nextLoc }
+          : ev
+      )
+    );
+    setEditingEventId(null);
+    fetch("/api/calendar", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id,
+        title: nextTitle,
+        time: nextTime,
+        location: nextLoc,
+      }),
+    }).catch(() => {});
   };
 
   const selectedDayEvents = events.filter((ev) => ev.date === selectedDate);
@@ -308,24 +342,71 @@ export default function KalenderKegiatanPage() {
                 {selectedDayEvents.map((ev) => (
                   <li
                     key={ev.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5"
+                    className="rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-zinc-100">
-                        {ev.title}
-                      </p>
-                      <p className="truncate text-xs text-cyan-400">
-                        {ev.time} • {ev.location}
-                      </p>
-                    </div>
-                    {canManageCalendar && (
-                      <button
-                        type="button"
-                        onClick={() => deleteEvent(ev.id)}
-                        className="shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
-                      >
-                        Hapus
-                      </button>
+                    {editingEventId === ev.id ? (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                        />
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={editLocation}
+                            onChange={(e) => setEditLocation(e.target.value)}
+                            placeholder="Tempat"
+                            className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                          />
+                          <input
+                            type="text"
+                            value={editTime}
+                            onChange={(e) => setEditTime(e.target.value)}
+                            placeholder="Jam"
+                            className="w-24 rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingEventId(null)}
+                            className="cursor-pointer rounded-lg px-2.5 py-1 text-xs text-zinc-400 hover:text-white"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => saveEditEvent(ev.id)}
+                            className="cursor-pointer rounded-lg bg-cyan-500/20 px-3 py-1 text-xs font-medium text-cyan-300"
+                          >
+                            Simpan
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-zinc-100">
+                            {ev.title}
+                          </p>
+                          <p className="truncate text-xs text-cyan-400">
+                            {ev.time} • {ev.location}
+                          </p>
+                        </div>
+                        {canManageCalendar && (
+                          <ActionMenu
+                            onEdit={() => {
+                              setEditingEventId(ev.id);
+                              setEditTitle(ev.title);
+                              setEditLocation(ev.location);
+                              setEditTime(ev.time);
+                            }}
+                            onDelete={() => deleteEvent(ev.id)}
+                          />
+                        )}
+                      </div>
                     )}
                   </li>
                 ))}

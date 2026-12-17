@@ -1,6 +1,7 @@
 import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool } from "../../lib/db";
+import { createNotification } from "../../lib/notifications";
 
 function mapTaskRow(row: mysql.RowDataPacket) {
   return {
@@ -16,9 +17,25 @@ function mapTaskRow(row: mysql.RowDataPacket) {
   };
 }
 
+let deployTaskIdChecked = false;
+
+async function ensureDeployTaskIdColumn() {
+  await ensureDatabaseReady();
+  if (deployTaskIdChecked) return;
+  const pool = getPool();
+  const [cols] = await pool.query<mysql.RowDataPacket[]>(
+    "SHOW COLUMNS FROM deploy_logs LIKE 'task_id'"
+  );
+  if (cols.length === 0) {
+    await pool.query("ALTER TABLE deploy_logs ADD COLUMN task_id BIGINT NULL");
+  }
+  deployTaskIdChecked = true;
+}
+
 function mapDeployLog(row: mysql.RowDataPacket) {
   return {
     id: Number(row.id),
+    taskId: row.task_id != null ? Number(row.task_id) : null,
     taskTitle: String(row.task_title),
     taskType: String(row.task_type),
     fromName: String(row.from_name),
@@ -33,7 +50,7 @@ function mapDeployLog(row: mysql.RowDataPacket) {
 
 export async function GET() {
   try {
-    await ensureDatabaseReady();
+    await ensureDeployTaskIdColumn();
     const pool = getPool();
 
     const [taskRows] = await pool.query<mysql.RowDataPacket[]>(
@@ -43,6 +60,10 @@ export async function GET() {
       "SELECT * FROM deploy_logs ORDER BY id DESC"
     );
 
+    const openTaskIds = new Set<number>();
+    const openTitleKeys = new Set<string>();
+    const closedTitleKeys = new Set<string>();
+
     const store: Record<string, { request: ReturnType<typeof mapTaskRow>[]; rutin: ReturnType<typeof mapTaskRow>[] }> = {};
     for (const row of taskRows) {
       const slug = String(row.member_slug);
@@ -51,11 +72,36 @@ export async function GET() {
         store[slug] = { request: [], rutin: [] };
       }
       store[slug][type].push(mapTaskRow(row));
+
+      const titleKey = `${type}::${String(row.nama_tugas || "").trim().toLowerCase()}`;
+      if (String(row.status) === "Closed") {
+        closedTitleKeys.add(titleKey);
+      } else {
+        openTaskIds.add(Number(row.id));
+        openTitleKeys.add(titleKey);
+      }
     }
+
+    const activeLogs = logRows
+      .filter((row) => {
+        if (row.task_id != null) {
+          return openTaskIds.has(Number(row.task_id));
+        }
+        const key = `${row.task_type === "rutin" ? "rutin" : "request"}::${String(
+          row.task_title || ""
+        )
+          .trim()
+          .toLowerCase()}`;
+        if (closedTitleKeys.has(key) && !openTitleKeys.has(key)) {
+          return false;
+        }
+        return true;
+      })
+      .map(mapDeployLog);
 
     return NextResponse.json({
       store,
-      deployLogs: logRows.map(mapDeployLog),
+      deployLogs: activeLogs,
     });
   } catch (err) {
     console.error("GET /api/tasks error:", err);
@@ -65,7 +111,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    await ensureDatabaseReady();
+    await ensureDeployTaskIdColumn();
     const pool = getPool();
     const body = await req.json();
 
@@ -84,9 +130,10 @@ export async function POST(req: Request) {
       const deployedAt = `Hari ini • ${timeStr}`;
 
       const [logRes] = await pool.query<mysql.ResultSetHeader>(
-        `INSERT INTO deploy_logs (task_title, task_type, from_name, from_role, to_name, to_role, deployed_by_name, deployed_by_role, deployed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO deploy_logs (task_id, task_title, task_type, from_name, from_role, to_name, to_role, deployed_by_name, deployed_by_role, deployed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
+          taskId,
           String(body.taskTitle),
           String(body.type),
           String(body.fromName),
@@ -99,10 +146,24 @@ export async function POST(req: Request) {
         ]
       );
 
+      const actorSlug = String(body.actorSlug || "").trim();
+      if (toSlug && toSlug !== actorSlug) {
+        const typeLabel = body.type === "rutin" ? "Rutin" : "Request";
+        await createNotification({
+          recipientSlug: toSlug,
+          actorSlug,
+          type: "deploy",
+          title: "Deploy Tugas Baru",
+          message: `${String(body.deployedByName)} (${String(body.deployedByRole)}) men-deploy tugas ${typeLabel}: "${String(body.taskTitle)}" kepada Anda`,
+          href: `/tim/${toSlug}/${body.type === "rutin" ? "tugas-rutin" : "tugas-request"}`,
+        }).catch((e) => console.error("deploy notif error:", e));
+      }
+
       return NextResponse.json({
         ok: true,
         log: {
           id: logRes.insertId,
+          taskId,
           taskTitle: String(body.taskTitle),
           taskType: String(body.type),
           fromName: String(body.fromName),
@@ -116,15 +177,22 @@ export async function POST(req: Request) {
       });
     }
 
+    const memberSlug = String(body.memberSlug);
+    const taskType = String(body.type);
+    const namaTugas = String(body.namaTugas || "");
+    const actorSlug = String(body.actorSlug || "").trim();
+    const actorName = String(body.actorName || "").trim();
+    const actorRole = String(body.actorRole || "").trim();
+
     // Create new task
     const [res] = await pool.query<mysql.ResultSetHeader>(
       `INSERT INTO tasks (member_slug, task_type, status, nama_tugas, sifat_pekerjaan, requester, requested_date, deadline_date, work_time_minutes, actual_achieved_date)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        String(body.memberSlug),
-        String(body.type),
+        memberSlug,
+        taskType,
         String(body.status || "Open"),
-        String(body.namaTugas || ""),
+        namaTugas,
         String(body.sifatPekerjaan || "Penting + Mendesak"),
         String(body.requester || "Other"),
         String(body.requestedDate || ""),
@@ -133,6 +201,21 @@ export async function POST(req: Request) {
         String(body.actualAchievedDate || ""),
       ]
     );
+
+    if (memberSlug && actorSlug !== memberSlug) {
+      const typeLabel = taskType === "rutin" ? "Rutin" : "Request";
+      const senderLabel = actorName
+        ? `${actorName}${actorRole ? ` (${actorRole})` : ""}`
+        : "Seseorang";
+      await createNotification({
+        recipientSlug: memberSlug,
+        actorSlug,
+        type: "task",
+        title: "Tugas Baru Ditambahkan",
+        message: `${senderLabel} menambahkan tugas ${typeLabel} untuk Anda: "${namaTugas}"`,
+        href: `/tim/${memberSlug}/${taskType === "rutin" ? "tugas-rutin" : "tugas-request"}`,
+      }).catch((e) => console.error("task notif error:", e));
+    }
 
     return NextResponse.json({ ok: true, id: res.insertId });
   } catch (err) {

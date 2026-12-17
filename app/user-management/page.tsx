@@ -1,13 +1,21 @@
 "use client";
 
+import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import ActionMenu from "../components/ActionMenu";
 import UserAvatar from "../components/UserAvatar";
 import { ROLE_OPTIONS, useUser, type UserRole } from "../context/UserContext";
 
 export default function UserManagementPage() {
-  const { users, currentUser, addUser, deleteUser, updateUserRole, resetPassword } =
-    useUser();
+  const {
+    users,
+    currentUser,
+    addUser,
+    deleteUser,
+    updateUserRole,
+    resetPassword,
+  } = useUser();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -15,8 +23,10 @@ export default function UserManagementPage() {
   const [password, setPassword] = useState("123456");
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Reset password inline state
-  const [resetTargetId, setResetTargetId] = useState<number | null>(null);
+  // Edit user state ("role" | "password" | null)
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [editMode, setEditMode] = useState<"role" | "password" | null>(null);
+  const [editRole, setEditRole] = useState<UserRole>("Staf");
   const [newPassword, setNewPassword] = useState("");
 
   if (currentUser?.role !== "Manager") {
@@ -56,17 +66,117 @@ export default function UserManagementPage() {
     }
   };
 
-  const handleConfirmReset = async (id: number, userName: string) => {
-    const candidate = newPassword.trim() || "123456";
-    const res = await resetPassword(id, candidate);
-    if (!res.ok) {
-      setFeedback(res.message);
+  const handleStartEditRole = (uId: number, currentRole: UserRole) => {
+    setEditingUserId(uId);
+    setEditMode("role");
+    setEditRole(currentRole);
+  };
+
+  const handleStartResetPass = (uId: number) => {
+    setEditingUserId(uId);
+    setEditMode("password");
+    setNewPassword("");
+  };
+
+  const handleSaveEdit = async (
+    uId: number,
+    userName: string,
+    isSelf: boolean,
+    originalRole: UserRole
+  ) => {
+    if (editMode === "role") {
+      if (!isSelf && editRole !== originalRole) {
+        updateUserRole(uId, editRole);
+      }
+      setFeedback(`Role untuk ${userName} berhasil diperbarui.`);
+      setEditingUserId(null);
+      setEditMode(null);
       return;
     }
-    setResetTargetId(null);
-    setNewPassword("");
-    setFeedback(`Password untuk ${userName} berhasil direset.`);
+
+    if (editMode === "password") {
+      const candidate = newPassword.trim() || "123456";
+      const res = await resetPassword(uId, candidate);
+      if (!res.ok) {
+        setFeedback(res.message);
+        return;
+      }
+      setFeedback(`Password untuk ${userName} berhasil direset.`);
+      setEditingUserId(null);
+      setEditMode(null);
+      setNewPassword("");
+    }
   };
+
+  const renderEditPanel = (
+    uId: number,
+    userName: string,
+    isSelf: boolean,
+    originalRole: UserRole
+  ) => (
+    <div className="space-y-3 rounded-xl border border-indigo-400/25 bg-zinc-950/80 p-3">
+      {editMode === "role" && (
+        <div>
+          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            Pilih Role / Jabatan
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {ROLE_OPTIONS.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setEditRole(r)}
+                className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  editRole === r
+                    ? "bg-gradient-to-r from-indigo-500 to-cyan-500 text-white"
+                    : "border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {editMode === "password" && (
+        <div>
+          <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            Reset Password Baru (Min. 6 karakter)
+          </p>
+          <input
+            type="text"
+            minLength={6}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Contoh: 123456"
+            className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3 py-1.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-400"
+          />
+        </div>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setEditingUserId(null);
+            setEditMode(null);
+            setNewPassword("");
+          }}
+          className="cursor-pointer rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSaveEdit(uId, userName, isSelf, originalRole)}
+          className="cursor-pointer rounded-lg bg-gradient-to-r from-indigo-500 to-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-white"
+        >
+          Simpan
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -78,7 +188,7 @@ export default function UserManagementPage() {
           User Management
         </h1>
         <p className="mt-1.5 text-sm text-zinc-400">
-          Tambah user baru, ubah jabatan, reset password, atau hapus user ({users.length} akun).
+          Tambah user baru, edit jabatan, reset password, atau hapus user ({users.length} akun).
         </p>
       </div>
 
@@ -173,7 +283,7 @@ export default function UserManagementPage() {
       <div className="space-y-3 md:hidden">
         {users.map((u) => {
           const isSelf = u.id === currentUser.id;
-          const isResetting = resetTargetId === u.id;
+          const isEditing = editingUserId === u.id;
           return (
             <div
               key={`mob-u-${u.id}`}
@@ -202,78 +312,38 @@ export default function UserManagementPage() {
                   </div>
                 </div>
 
-                <select
-                  value={u.role}
-                  onChange={(e) =>
-                    updateUserRole(u.id, e.target.value as UserRole)
-                  }
-                  disabled={isSelf}
-                  aria-label={`Role untuk ${u.name}`}
-                  className="shrink-0 cursor-pointer rounded-lg border border-white/10 bg-zinc-950/75 px-2.5 py-1.5 text-xs text-zinc-200 outline-none disabled:opacity-60"
-                >
-                  {ROLE_OPTIONS.map((r) => (
-                    <option key={r} value={r} className="bg-zinc-900">
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-2">
+                  <span className="inline-block whitespace-nowrap rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-cyan-300">
+                    {u.role}
+                  </span>
+                  <ActionMenu
+                    editLabel="Edit Role"
+                    onEdit={
+                      !isSelf
+                        ? () => handleStartEditRole(u.id, u.role)
+                        : undefined
+                    }
+                    extraActions={[
+                      {
+                        label: "Reset Pass",
+                        icon: <KeyRound className="h-3.5 w-3.5 text-amber-300" />,
+                        onClick: () => handleStartResetPass(u.id),
+                      },
+                    ]}
+                    disableDelete={isSelf}
+                    onDelete={() => {
+                      deleteUser(u.id);
+                      setFeedback(`User ${u.name} dihapus.`);
+                    }}
+                  />
+                </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
-                {isResetting ? (
-                  <div className="flex w-full flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      minLength={6}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Min. 6 karakter"
-                      className="min-w-0 flex-1 rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleConfirmReset(u.id, u.name)}
-                      className="cursor-pointer rounded-lg bg-cyan-500/20 px-3 py-1.5 text-xs font-medium text-cyan-300"
-                    >
-                      Simpan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetTargetId(null);
-                        setNewPassword("");
-                      }}
-                      className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-zinc-400"
-                    >
-                      Batal
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetTargetId(u.id);
-                        setNewPassword("");
-                      }}
-                      className="cursor-pointer rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300"
-                    >
-                      Reset Password
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSelf}
-                      onClick={() => {
-                        deleteUser(u.id);
-                        setFeedback(`User ${u.name} dihapus.`);
-                      }}
-                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 hover:bg-red-500/15 hover:text-red-300 disabled:opacity-30"
-                    >
-                      Hapus
-                    </button>
-                  </>
-                )}
-              </div>
+              {isEditing && (
+                <div className="mt-3">
+                  {renderEditPanel(u.id, u.name, isSelf, u.role)}
+                </div>
+              )}
             </div>
           );
         })}
@@ -288,17 +358,19 @@ export default function UserManagementPage() {
                 <th className="whitespace-nowrap px-4 py-3.5">Username / Nama</th>
                 <th className="whitespace-nowrap px-4 py-3.5">Email</th>
                 <th className="whitespace-nowrap px-4 py-3.5">Role / Jabatan</th>
-                <th className="whitespace-nowrap px-4 py-3.5">Reset Password</th>
-                <th className="whitespace-nowrap px-4 py-3.5 text-center">Hapus</th>
+                <th className="whitespace-nowrap px-4 py-3.5 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/10">
               {users.map((u) => {
                 const isSelf = u.id === currentUser.id;
-                const isResetting = resetTargetId === u.id;
+                const isEditing = editingUserId === u.id;
 
                 return (
-                  <tr key={u.id} className="transition-colors hover:bg-white/[0.04]">
+                  <tr
+                    key={u.id}
+                    className="transition-colors hover:bg-white/[0.04]"
+                  >
                     <td className="px-4 py-3 font-medium text-zinc-100">
                       <div className="flex items-center gap-2.5">
                         <UserAvatar
@@ -319,76 +391,37 @@ export default function UserManagementPage() {
                       {u.email}
                     </td>
                     <td className="px-4 py-3">
-                      <select
-                        value={u.role}
-                        onChange={(e) =>
-                          updateUserRole(u.id, e.target.value as UserRole)
-                        }
-                        disabled={isSelf}
-                        aria-label={`Role untuk ${u.name}`}
-                        className="cursor-pointer rounded-lg border border-white/10 bg-zinc-950/75 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {ROLE_OPTIONS.map((r) => (
-                          <option key={r} value={r} className="bg-zinc-900">
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3">
-                      {isResetting ? (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            minLength={6}
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            placeholder="Min. 6 karakter"
-                            className="w-40 rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-1 text-xs text-white outline-none focus:border-cyan-400"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleConfirmReset(u.id, u.name)}
-                            className="cursor-pointer rounded-lg bg-cyan-500/20 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-500/30"
-                          >
-                            Simpan
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResetTargetId(null);
-                              setNewPassword("");
-                            }}
-                            className="cursor-pointer rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-white"
-                          >
-                            Batal
-                          </button>
-                        </div>
+                      {isEditing ? (
+                        renderEditPanel(u.id, u.name, isSelf, u.role)
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResetTargetId(u.id);
-                            setNewPassword("");
-                          }}
-                          className="cursor-pointer rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
-                        >
-                          Reset Password
-                        </button>
+                        <span className="inline-block whitespace-nowrap rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-cyan-300">
+                          {u.role}
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <button
-                        type="button"
-                        disabled={isSelf}
-                        onClick={() => {
+                      <ActionMenu
+                        editLabel="Edit Role"
+                        onEdit={
+                          !isSelf
+                            ? () => handleStartEditRole(u.id, u.role)
+                            : undefined
+                        }
+                        extraActions={[
+                          {
+                            label: "Reset Pass",
+                            icon: (
+                              <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                            ),
+                            onClick: () => handleStartResetPass(u.id),
+                          },
+                        ]}
+                        disableDelete={isSelf}
+                        onDelete={() => {
                           deleteUser(u.id);
                           setFeedback(`User ${u.name} dihapus.`);
                         }}
-                        className="cursor-pointer rounded-lg px-2.5 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        Hapus
-                      </button>
+                      />
                     </td>
                   </tr>
                 );

@@ -40,6 +40,8 @@ const fallbackUsers: UserAccount[] = ALL_MEMBERS.map((member, index) => ({
 }));
 
 const SESSION_KEY = "qa_current_user_id";
+const LAST_ACTIVITY_KEY = "qa_last_activity_at";
+const INACTIVITY_LIMIT_MS = 60 * 60 * 1000; // 1 jam
 const STORE_EVENT = "qa-store-update";
 
 function subscribeStore(callback: () => void) {
@@ -130,6 +132,48 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const currentUserId = sessionRaw ? Number(sessionRaw) : null;
   const currentUser = users.find((u) => u.id === currentUserId) ?? null;
 
+  // Auto-logout jika tidak ada aktivitas selama 1 jam
+  useEffect(() => {
+    if (!currentUserId) return;
+
+    let lastWrite = 0;
+    const touchActivity = () => {
+      const now = Date.now();
+      if (now - lastWrite > 10000) {
+        lastWrite = now;
+        window.localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+      }
+    };
+
+    const checkInactivity = () => {
+      const raw = window.localStorage.getItem(LAST_ACTIVITY_KEY);
+      if (!raw) {
+        window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+        return;
+      }
+      const elapsed = Date.now() - Number(raw);
+      if (Number.isFinite(elapsed) && elapsed >= INACTIVITY_LIMIT_MS) {
+        window.localStorage.removeItem(SESSION_KEY);
+        window.localStorage.removeItem(LAST_ACTIVITY_KEY);
+        window.dispatchEvent(new Event(STORE_EVENT));
+      }
+    };
+
+    checkInactivity();
+    const events = ["mousedown", "keydown", "scroll", "touchstart"] as const;
+    events.forEach((ev) =>
+      window.addEventListener(ev, touchActivity, { passive: true })
+    );
+    window.addEventListener("focus", checkInactivity);
+    const interval = setInterval(checkInactivity, 15000);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, touchActivity));
+      window.removeEventListener("focus", checkInactivity);
+      clearInterval(interval);
+    };
+  }, [currentUserId]);
+
   const login: UserContextValue["login"] = async (username, password) => {
     const res = await fetch("/api/users", {
       method: "POST",
@@ -146,12 +190,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
         : [...prev, data.user]
     );
     window.localStorage.setItem(SESSION_KEY, String(data.user.id));
+    window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     window.dispatchEvent(new Event(STORE_EVENT));
     return { ok: true, message: data.message, slug: data.user.slug };
   };
 
   const logout = () => {
     window.localStorage.removeItem(SESSION_KEY);
+    window.localStorage.removeItem(LAST_ACTIVITY_KEY);
     window.dispatchEvent(new Event(STORE_EVENT));
   };
 

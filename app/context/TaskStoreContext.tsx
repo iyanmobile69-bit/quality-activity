@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { TaskRow } from "../components/TaskTablePage";
+import { useUser } from "./UserContext";
 
 type PersonTasks = {
   request: TaskRow[];
@@ -18,6 +19,7 @@ type TaskStoreMap = Record<string, PersonTasks>;
 
 export interface DeployLog {
   id: number;
+  taskId?: number | null;
   taskTitle: string;
   taskType: "request" | "rutin";
   fromName: string;
@@ -54,6 +56,7 @@ interface TaskStoreContextValue {
 const TaskStoreContext = createContext<TaskStoreContextValue | null>(null);
 
 export function TaskStoreProvider({ children }: { children: ReactNode }) {
+  const { currentUser } = useUser();
   const [store, setStore] = useState<TaskStoreMap>({});
   const [deployLogs, setDeployLogs] = useState<DeployLog[]>([]);
 
@@ -131,7 +134,14 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
         fetch("/api/tasks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ memberSlug: slug, type, ...row }),
+          body: JSON.stringify({
+            memberSlug: slug,
+            type,
+            actorSlug: currentUser?.slug ?? "",
+            actorName: currentUser?.name ?? "",
+            actorRole: currentUser?.role ?? "",
+            ...row,
+          }),
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
@@ -170,6 +180,17 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
           () => {}
         );
       }
+    }
+
+    // Optimistically remove deploy logs if a task is Closed or deleted
+    const closedOrDeletedIds = new Set<number>([
+      ...nextList.filter((t) => t.status === "Closed").map((t) => t.id),
+      ...prevList.filter((t) => !nextIds.has(t.id)).map((t) => t.id),
+    ]);
+    if (closedOrDeletedIds.size > 0) {
+      setDeployLogs((prev) =>
+        prev.filter((log) => !log.taskId || !closedOrDeletedIds.has(log.taskId))
+      );
     }
   };
 
@@ -221,6 +242,7 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
         toRole,
         deployedByName,
         deployedByRole,
+        actorSlug: currentUser?.slug ?? "",
       }),
     })
       .then((r) => (r.ok ? r.json() : null))

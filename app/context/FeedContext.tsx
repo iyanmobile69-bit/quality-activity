@@ -38,6 +38,7 @@ interface FeedContextValue {
   ) => void;
   toggleLike: (postId: number, userSlug: string) => void;
   addComment: (postId: number, user: UserAccount, text: string) => void;
+  editPost: (postId: number, title: string, content: string) => void;
   deletePost: (postId: number) => void;
 }
 
@@ -151,6 +152,17 @@ export function FeedProvider({ children }: { children: ReactNode }) {
       .catch(() => {});
   };
 
+  const editPost = (postId: number, title: string, content: string) => {
+    setPosts((prev) =>
+      prev.map((p) => (p.id === postId ? { ...p, title, content } : p))
+    );
+    fetch("/api/feed", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "editPost", postId, title, content }),
+    }).catch(() => {});
+  };
+
   const deletePost = (postId: number) => {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     fetch(`/api/feed?id=${postId}`, { method: "DELETE" }).catch(() => {});
@@ -158,7 +170,7 @@ export function FeedProvider({ children }: { children: ReactNode }) {
 
   return (
     <FeedContext.Provider
-      value={{ posts, addPost, toggleLike, addComment, deletePost }}
+      value={{ posts, addPost, toggleLike, addComment, editPost, deletePost }}
     >
       {children}
     </FeedContext.Provider>

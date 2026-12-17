@@ -1,27 +1,104 @@
 "use client";
 
-import { Camera, Heart, MessageCircle, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Camera,
+  Heart,
+  MessageCircle,
+  Plus,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import Link from "next/link";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type PointerEvent,
+  type WheelEvent,
+} from "react";
+import ActionMenu from "./components/ActionMenu";
 import UserAvatar from "./components/UserAvatar";
 import { useFeed } from "./context/FeedContext";
 import { useUser } from "./context/UserContext";
 import { compressImageFile } from "./lib/localStore";
 
+function renderCroppedFeedImage(
+  src: string,
+  zoom: number,
+  offsetX: number,
+  offsetY: number,
+  previewWidth: number,
+  previewHeight: number
+): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const outW = 960;
+      const outH = 540;
+      const ratioX = outW / Math.max(1, previewWidth);
+      const ratioY = outH / Math.max(1, previewHeight);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(src);
+        return;
+      }
+
+      const baseScale = Math.max(outW / img.width, outH / img.height);
+      const scale = baseScale * zoom;
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      const dx = (outW - drawW) / 2 + offsetX * ratioX;
+      const dy = (outH - drawH) / 2 + offsetY * ratioY;
+
+      ctx.fillStyle = "#09090b";
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+
 export default function Home() {
   const { users, currentUser } = useUser();
-  const { posts, addPost, toggleLike, addComment, deletePost } = useFeed();
+  const { posts, addPost, toggleLike, addComment, editPost, deletePost } =
+    useFeed();
 
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
+  const [imgZoom, setImgZoom] = useState(1);
+  const [imgOffset, setImgOffset] = useState({ x: 0, y: 0 });
   const [showComposer, setShowComposer] = useState(false);
   const [commentInputs, setCommentInputs] = useState<Record<number, string>>({});
   const [openComments, setOpenComments] = useState<Record<number, boolean>>({});
+  const [editingPostId, setEditingPostId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
 
   const toggleComments = (postId: number) => {
     setOpenComments((prev) => ({ ...prev, [postId]: !prev[postId] }));
   };
+
+  const clampOffset = (val: number) => Math.max(-220, Math.min(220, val));
 
   const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -29,20 +106,70 @@ export default function Home() {
     try {
       const compressed = await compressImageFile(file);
       setImageUrl(compressed);
+      setImgZoom(1);
+      setImgOffset({ x: 0, y: 0 });
     } catch {
       // ignore invalid image
     }
+    e.target.value = "";
   };
 
-  const handlePublish = (e: FormEvent<HTMLFormElement>) => {
+  const handlePreviewPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      startX: imgOffset.x,
+      startY: imgOffset.y,
+    };
+  };
+
+  const handlePreviewPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    const dx = e.clientX - dragRef.current.pointerX;
+    const dy = e.clientY - dragRef.current.pointerY;
+    setImgOffset({
+      x: clampOffset(Math.round(dragRef.current.startX + dx)),
+      y: clampOffset(Math.round(dragRef.current.startY + dy)),
+    });
+  };
+
+  const handlePreviewPointerUp = () => {
+    dragRef.current = null;
+  };
+
+  const handlePreviewWheel = (e: WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    setImgZoom((z) =>
+      Math.max(1, Math.min(3, Number((z + delta).toFixed(1))))
+    );
+  };
+
+  const handlePublish = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!currentUser) return;
     if (!content.trim() && !title.trim() && !imageUrl) return;
 
-    addPost(currentUser, { title, content, imageUrl });
+    let finalImage = imageUrl;
+    if (imageUrl && (imgZoom !== 1 || imgOffset.x !== 0 || imgOffset.y !== 0)) {
+      const rect = previewBoxRef.current?.getBoundingClientRect();
+      finalImage = await renderCroppedFeedImage(
+        imageUrl,
+        imgZoom,
+        imgOffset.x,
+        imgOffset.y,
+        rect?.width ?? 560,
+        rect?.height ?? 256
+      );
+    }
+
+    addPost(currentUser, { title, content, imageUrl: finalImage });
     setTitle("");
     setContent("");
     setImageUrl(undefined);
+    setImgZoom(1);
+    setImgOffset({ x: 0, y: 0 });
     setShowComposer(false);
   };
 
@@ -132,20 +259,146 @@ export default function Home() {
               />
 
               {imageUrl && (
-                <div className="relative mt-3 overflow-hidden rounded-xl border border-white/10">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={imageUrl}
-                    alt="Preview upload"
-                    className="max-h-64 w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setImageUrl(undefined)}
-                    className="absolute right-2 top-2 cursor-pointer rounded-lg bg-black/70 px-2.5 py-1 text-xs text-white hover:bg-black"
+                <div className="mt-3 space-y-2.5 rounded-xl border border-white/10 bg-zinc-950/70 p-3">
+                  <div
+                    ref={previewBoxRef}
+                    onPointerDown={handlePreviewPointerDown}
+                    onPointerMove={handlePreviewPointerMove}
+                    onPointerUp={handlePreviewPointerUp}
+                    onPointerCancel={handlePreviewPointerUp}
+                    onWheel={handlePreviewWheel}
+                    title="Geser dengan mouse/tangan atau scroll untuk zoom"
+                    className="relative h-64 w-full cursor-grab touch-none overflow-hidden rounded-xl border border-white/10 bg-zinc-950 active:cursor-grabbing"
                   >
-                    Hapus Foto
-                  </button>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={imageUrl}
+                      alt="Preview upload"
+                      draggable={false}
+                      className="pointer-events-none h-full w-full select-none object-cover"
+                      style={{
+                        transform: `translate(${imgOffset.x}px, ${imgOffset.y}px) scale(${imgZoom})`,
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageUrl(undefined);
+                        setImgZoom(1);
+                        setImgOffset({ x: 0, y: 0 });
+                      }}
+                      className="absolute right-2 top-2 cursor-pointer rounded-lg bg-black/75 px-2.5 py-1 text-xs text-white hover:bg-black"
+                    >
+                      Hapus Foto
+                    </button>
+                  </div>
+
+                  {/* Kontrol Zoom & Geser */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImgZoom((z) =>
+                            Math.max(1, Number((z - 0.1).toFixed(1)))
+                          )
+                        }
+                        title="Zoom Out"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10"
+                      >
+                        <ZoomOut className="h-3.5 w-3.5" />
+                      </button>
+                      <input
+                        type="range"
+                        min={1}
+                        max={3}
+                        step={0.1}
+                        value={imgZoom}
+                        onChange={(e) => setImgZoom(Number(e.target.value))}
+                        className="w-24 accent-cyan-400 sm:w-32"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImgZoom((z) =>
+                            Math.min(3, Number((z + 0.1).toFixed(1)))
+                          )
+                        }
+                        title="Zoom In"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10"
+                      >
+                        <ZoomIn className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="font-mono text-[11px] text-cyan-300">
+                        {imgZoom.toFixed(1)}x
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImgOffset((p) => ({
+                            ...p,
+                            x: clampOffset(p.x - 10),
+                          }))
+                        }
+                        title="Geser Kiri"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImgOffset((p) => ({
+                            ...p,
+                            y: clampOffset(p.y - 10),
+                          }))
+                        }
+                        title="Geser Atas"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImgOffset((p) => ({
+                            ...p,
+                            y: clampOffset(p.y + 10),
+                          }))
+                        }
+                        title="Geser Bawah"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImgOffset((p) => ({
+                            ...p,
+                            x: clampOffset(p.x + 10),
+                          }))
+                        }
+                        title="Geser Kanan"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImgZoom(1);
+                          setImgOffset({ x: 0, y: 0 });
+                        }}
+                        className="cursor-pointer rounded-lg px-2 py-1 text-[11px] text-cyan-400 hover:bg-white/5"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -241,27 +494,66 @@ export default function Home() {
                 </div>
 
                 {canDelete && (
-                  <button
-                    type="button"
-                    onClick={() => deletePost(post.id)}
-                    className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Hapus</span>
-                  </button>
+                  <ActionMenu
+                    onEdit={() => {
+                      setEditingPostId(post.id);
+                      setEditTitle(post.title);
+                      setEditContent(post.content);
+                    }}
+                    onDelete={() => deletePost(post.id)}
+                  />
                 )}
               </div>
 
-              {/* Post Body */}
-              {post.title && (
-                <h2 className="mt-4 text-base font-semibold text-white">
-                  {post.title}
-                </h2>
-              )}
-              {post.content && (
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-zinc-200">
-                  {post.content}
-                </p>
+              {/* Post Body (or Inline Edit) */}
+              {editingPostId === post.id ? (
+                <div className="mt-4 space-y-2.5">
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    placeholder="Judul berita (opsional)..."
+                    className="w-full rounded-xl border border-white/10 bg-zinc-950/75 px-3.5 py-2 text-sm text-white outline-none focus:border-indigo-400/70"
+                  />
+                  <textarea
+                    rows={3}
+                    value={editContent}
+                    onChange={(e) => setEditContent(e.target.value)}
+                    className="w-full resize-none rounded-xl border border-white/10 bg-zinc-950/75 px-3.5 py-2 text-sm text-white outline-none focus:border-indigo-400/70"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPostId(null)}
+                      className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        editPost(post.id, editTitle.trim(), editContent.trim());
+                        setEditingPostId(null);
+                      }}
+                      className="cursor-pointer rounded-lg bg-gradient-to-r from-indigo-500 to-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {post.title && (
+                    <h2 className="mt-4 text-base font-semibold text-white">
+                      {post.title}
+                    </h2>
+                  )}
+                  {post.content && (
+                    <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-zinc-200">
+                      {post.content}
+                    </p>
+                  )}
+                </>
               )}
               {post.imageUrl && (
                 <div className="mt-3 overflow-hidden rounded-xl border border-white/10">

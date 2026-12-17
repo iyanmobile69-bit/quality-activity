@@ -10,6 +10,7 @@ import {
   Home,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   Send,
   Settings,
   ShieldCheck,
@@ -19,8 +20,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useChat } from "../context/ChatContext";
 import { ROLE_OPTIONS, useUser } from "../context/UserContext";
+import NotificationBell from "./NotificationBell";
 import UserAvatar from "./UserAvatar";
 
 const ROLE_ICONS: Record<string, ReactNode> = {
@@ -35,6 +38,7 @@ export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { users, currentUser, logout } = useUser();
+  const { totalUnread } = useChat();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDashboard, setOpenDashboard] = useState<boolean | null>(null);
   const [openForm, setOpenForm] = useState<boolean | null>(null);
@@ -43,6 +47,74 @@ export default function Sidebar() {
   });
   const [openMembers, setOpenMembers] = useState<Record<string, boolean>>({});
   const [openSettings, setOpenSettings] = useState<boolean | null>(null);
+
+  // Mobile swipe gestures: tarik ke kanan untuk buka sidebar, geser ke kiri untuk tutup
+  useEffect(() => {
+    let startX = 0;
+    let startY = 0;
+    let ignoreSwipe = false;
+
+    const isInsideHorizontalScrollOrCanvas = (target: EventTarget | null) => {
+      let el = target instanceof HTMLElement ? target : null;
+      while (el) {
+        const tag = el.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+          return true;
+        }
+        if (el.dataset.noSidebarSwipe === "true") {
+          return true;
+        }
+        const style = window.getComputedStyle(el);
+        const overflowX = style.overflowX;
+        if (
+          (overflowX === "auto" || overflowX === "scroll") &&
+          el.scrollWidth > el.clientWidth + 4
+        ) {
+          return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth >= 768 || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      ignoreSwipe =
+        !mobileOpen &&
+        startX > 48 &&
+        isInsideHorizontalScrollOrCanvas(e.target);
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (window.innerWidth >= 768 || ignoreSwipe || e.changedTouches.length !== 1) {
+        return;
+      }
+      const touch = e.changedTouches[0];
+      const deltaX = touch.clientX - startX;
+      const deltaY = touch.clientY - startY;
+
+      // Pastikan gerakan dominan horizontal, bukan scroll vertikal
+      if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.4) {
+        return;
+      }
+
+      if (!mobileOpen && deltaX > 65) {
+        setMobileOpen(true);
+      } else if (mobileOpen && deltaX < -55) {
+        setMobileOpen(false);
+      }
+    };
+
+    window.addEventListener("touchstart", handleTouchStart, { passive: true });
+    window.addEventListener("touchend", handleTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", handleTouchStart);
+      window.removeEventListener("touchend", handleTouchEnd);
+    };
+  }, [mobileOpen]);
 
   const teamGroups = ROLE_OPTIONS.map((role) => ({
     role,
@@ -57,13 +129,18 @@ export default function Sidebar() {
     setOpenMembers((prev) => ({ ...prev, [slug]: !currentlyOpen }));
   };
 
-  const renderTopLink = (label: string, href: string, icon: ReactNode) => {
+  const renderTopLink = (
+    label: string,
+    href: string,
+    icon: ReactNode,
+    badgeCount?: number
+  ) => {
     const isActive = pathname === href;
     return (
       <Link
         href={href}
         onClick={() => setMobileOpen(false)}
-        className={`group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200 ${
+        className={`group relative flex items-center justify-between gap-2 overflow-hidden rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200 ${
           isActive
             ? "text-white"
             : "text-zinc-300 hover:translate-x-1 hover:text-white"
@@ -76,16 +153,23 @@ export default function Sidebar() {
               : "bg-white/5 opacity-0 group-hover:opacity-100"
           }`}
         />
-        <span
-          className={`relative z-10 flex h-6 w-6 items-center justify-center rounded-lg ${
-            isActive
-              ? "bg-indigo-500/30 text-cyan-300 ring-1 ring-indigo-400/30"
-              : "bg-white/5 text-zinc-400 group-hover:text-white"
-          }`}
-        >
-          {icon}
+        <span className="relative z-10 flex items-center gap-3">
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-lg ${
+              isActive
+                ? "bg-indigo-500/30 text-cyan-300 ring-1 ring-indigo-400/30"
+                : "bg-white/5 text-zinc-400 group-hover:text-white"
+            }`}
+          >
+            {icon}
+          </span>
+          <span>{label}</span>
         </span>
-        <span className="relative z-10">{label}</span>
+        {badgeCount !== undefined && badgeCount > 0 && (
+          <span className="relative z-10 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm shadow-rose-500/50">
+            {badgeCount}
+          </span>
+        )}
       </Link>
     );
   };
@@ -108,31 +192,34 @@ export default function Sidebar() {
           <span>Quality Activity</span>
         </Link>
 
-        <button
-          type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-expanded={mobileOpen}
-          aria-label="Toggle sidebar menu"
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-200 transition hover:bg-white/10"
-        >
-          <div className="flex w-5 flex-col gap-1.5">
-            <span
-              className={`h-0.5 w-full rounded-full bg-current transition-all duration-300 ${
-                mobileOpen ? "translate-y-2 rotate-45" : ""
-              }`}
-            />
-            <span
-              className={`h-0.5 w-full rounded-full bg-current transition-all duration-300 ${
-                mobileOpen ? "scale-x-0 opacity-0" : ""
-              }`}
-            />
-            <span
-              className={`h-0.5 w-full rounded-full bg-current transition-all duration-300 ${
-                mobileOpen ? "-translate-y-2 -rotate-45" : ""
-              }`}
-            />
-          </div>
-        </button>
+        <div className="flex items-center gap-2">
+          <NotificationBell onNavigate={() => setMobileOpen(false)} />
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-expanded={mobileOpen}
+            aria-label="Toggle sidebar menu"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-200 transition hover:bg-white/10"
+          >
+            <div className="flex w-5 flex-col gap-1.5">
+              <span
+                className={`h-0.5 w-full rounded-full bg-current transition-all duration-300 ${
+                  mobileOpen ? "translate-y-2 rotate-45" : ""
+                }`}
+              />
+              <span
+                className={`h-0.5 w-full rounded-full bg-current transition-all duration-300 ${
+                  mobileOpen ? "scale-x-0 opacity-0" : ""
+                }`}
+              />
+              <span
+                className={`h-0.5 w-full rounded-full bg-current transition-all duration-300 ${
+                  mobileOpen ? "-translate-y-2 -rotate-45" : ""
+                }`}
+              />
+            </div>
+          </button>
+        </div>
       </header>
 
       {/* Mobile Backdrop */}
@@ -150,31 +237,38 @@ export default function Sidebar() {
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Brand */}
-        <Link
-          href="/"
-          onClick={() => setMobileOpen(false)}
-          className="group mb-5 flex items-center gap-3 px-2 pt-1 text-base font-semibold tracking-tight text-white"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/logo.png"
-            alt="Quality Activity"
-            className="h-10 w-10 shrink-0 object-contain transition-transform duration-300 group-hover:scale-110"
-          />
-          <span className="bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
-            Quality Activity
-          </span>
-        </Link>
+        {/* Brand + Notification Bell */}
+        <div className="mb-5 flex items-center justify-between gap-2 px-2 pt-1">
+          <Link
+            href="/"
+            onClick={() => setMobileOpen(false)}
+            className="group flex min-w-0 items-center gap-3 text-base font-semibold tracking-tight text-white"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo.png"
+              alt="Quality Activity"
+              className="h-10 w-10 shrink-0 object-contain transition-transform duration-300 group-hover:scale-110"
+            />
+            <span className="truncate bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
+              Quality Activity
+            </span>
+          </Link>
+          <div className="hidden md:block">
+            <NotificationBell onNavigate={() => setMobileOpen(false)} />
+          </div>
+        </div>
 
         {/* Scrollable Navigation */}
         <nav className="flex-1 space-y-4 overflow-y-auto pr-1">
           <div className="space-y-1">
             {renderTopLink("Home", "/", <Home className="h-3.5 w-3.5" />)}
 
-            {/* 1 Menu Dashboard -> daftar nama -> halaman dashboard masing-masing */}
+            {/* 1 Menu Dashboard -> GENERAL (paling atas) + daftar nama -> halaman dashboard masing-masing */}
             {(() => {
-              const isDashActive = pathname.endsWith("/dashboard");
+              const isDashActive =
+                pathname === "/dashboard/general" ||
+                pathname.endsWith("/dashboard");
               const isDashOpen = openDashboard ?? isDashActive;
               return (
                 <div className="rounded-xl border border-white/5 bg-white/[0.02]">
@@ -201,7 +295,21 @@ export default function Sidebar() {
                   </button>
 
                   {isDashOpen && (
-                    <ul className="max-h-60 space-y-0.5 overflow-y-auto px-2 pb-2 pt-1">
+                    <ul className="max-h-64 space-y-0.5 overflow-y-auto px-2 pb-2 pt-1">
+                      <li>
+                        <Link
+                          href="/dashboard/general"
+                          onClick={() => setMobileOpen(false)}
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold tracking-wide transition ${
+                            pathname === "/dashboard/general"
+                              ? "bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-cyan-300"
+                              : "text-indigo-300 hover:bg-white/5 hover:text-white"
+                          }`}
+                        >
+                          <span>GENERAL</span>
+                          <span className="text-[10px] text-zinc-500">All</span>
+                        </Link>
+                      </li>
                       {users.map((u) => {
                         const dashHref = `/tim/${u.slug}/dashboard`;
                         const active = pathname === dashHref;
@@ -419,8 +527,14 @@ export default function Sidebar() {
             </div>
           </div>
 
-          {/* Profil (di atas menu Settings) */}
-          <div className="border-t border-white/10 pt-3">
+          {/* Chat & Profil (di atas menu Settings) */}
+          <div className="space-y-1 border-t border-white/10 pt-3">
+            {renderTopLink(
+              "Chat",
+              "/chat",
+              <MessageSquare className="h-3.5 w-3.5" />,
+              totalUnread
+            )}
             {renderTopLink(
               "Profil",
               "/profil",

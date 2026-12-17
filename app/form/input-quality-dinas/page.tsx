@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import ActionMenu from "../../components/ActionMenu";
 import { useUser } from "../../context/UserContext";
 import { compressImageFile } from "../../lib/localStore";
 
@@ -615,13 +616,28 @@ export default function InputQualityDinasPage() {
                     {isOpen ? "Tutup Detail" : "Lihat Detail"}
                   </button>
                   {canDelete ? (
-                    <button
-                      type="button"
-                      onClick={() => deleteEntry(item.id)}
-                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
-                    >
-                      Hapus
-                    </button>
+                    <ActionMenu
+                      onEdit={() => {
+                        setNamaBertugas(item.namaBertugas);
+                        setMemberNonQa(item.memberNonQa);
+                        setTanggalKunjungan(item.tanggalKunjungan);
+                        setTujuanKunjungan(item.tujuanKunjungan);
+                        setPartNomor(item.partNomor);
+                        setNamaPart(item.namaPart);
+                        setModel(item.model);
+                        setCustomer(item.customer);
+                        setDetailProblem(item.detailProblem);
+                        setStokPartCustomer(String(item.stokPartCustomer));
+                        setJumlahNgRepair(String(item.jumlahNgRepair));
+                        setJumlahNgSamaCustomer(
+                          String(item.jumlahNgSamaCustomer)
+                        );
+                        setAnalisisSingkat(item.analisisSingkat);
+                        setRemarks(item.remarks);
+                        setShowForm(true);
+                      }}
+                      onDelete={() => deleteEntry(item.id)}
+                    />
                   ) : (
                     <span className="text-[11px] text-zinc-600">
                       Khusus Manager

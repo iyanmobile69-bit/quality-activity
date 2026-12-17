@@ -40,7 +40,7 @@ export default function LoginPage() {
     const res = await login(username, password);
     setStatusMsg({ ok: res.ok, text: res.message });
     if (res.ok) {
-      router.push("/");
+      router.replace("/");
     }
   };
 

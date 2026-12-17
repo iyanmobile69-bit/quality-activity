@@ -59,6 +59,7 @@ async function initSchemaAndSeed() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS deploy_logs (
       id BIGINT PRIMARY KEY AUTO_INCREMENT,
+      task_id BIGINT NULL,
       task_title TEXT NOT NULL,
       task_type ENUM('request', 'rutin') NOT NULL,
       from_name VARCHAR(120) NOT NULL,
@@ -129,6 +130,47 @@ async function initSchemaAndSeed() {
       foto_sesudah_repair LONGTEXT NULL,
       foto_lainnya LONGTEXT NULL,
       created_by VARCHAR(120) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id BIGINT PRIMARY KEY AUTO_INCREMENT,
+      sender_slug VARCHAR(120) NOT NULL,
+      receiver_slug VARCHAR(120) NOT NULL,
+      message TEXT NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      INDEX idx_pair (sender_slug, receiver_slug)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id BIGINT PRIMARY KEY AUTO_INCREMENT,
+      recipient_slug VARCHAR(120) NOT NULL,
+      actor_slug VARCHAR(120) NOT NULL DEFAULT '',
+      type VARCHAR(40) NOT NULL,
+      title VARCHAR(255) NOT NULL,
+      message TEXT NOT NULL,
+      href VARCHAR(255) NOT NULL,
+      created_at VARCHAR(80) NOT NULL,
+      INDEX idx_recipient (recipient_slug)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notification_reads (
+      user_slug VARCHAR(120) NOT NULL,
+      notification_id BIGINT NOT NULL,
+      PRIMARY KEY (user_slug, notification_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notification_deletes (
+      user_slug VARCHAR(120) NOT NULL,
+      notification_id BIGINT NOT NULL,
+      PRIMARY KEY (user_slug, notification_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
 

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useUser } from "../context/UserContext";
 import LoginPage from "../login/page";
+import BackNavigationGuard from "./BackNavigationGuard";
 import Sidebar from "./Sidebar";
 
 export default function AuthShell({ children }: { children: ReactNode }) {
@@ -29,6 +30,7 @@ export default function AuthShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
+      <BackNavigationGuard />
       <Sidebar />
       <main className="min-w-0 flex-1">{children}</main>
     </div>
