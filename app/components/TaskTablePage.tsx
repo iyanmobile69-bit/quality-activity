@@ -243,7 +243,7 @@ export default function TaskTablePage({
       </div>
 
       {/* Form Input Tugas (hanya pemilik, Manager, atau target berjabatan PKL) */}
-      {canAddTask ? (
+      {canAddTask && (
         <form
           onSubmit={handleAdd}
           className="mb-6 flex flex-col gap-3 rounded-2xl border border-white/10 bg-zinc-900/75 p-4 backdrop-blur-xl sm:flex-row sm:items-end"
@@ -286,25 +286,6 @@ export default function TaskTablePage({
             + Tambah Tugas
           </button>
         </form>
-      ) : (
-        <div className="mb-6 rounded-2xl border border-white/10 bg-zinc-900/60 px-4 py-3 text-xs text-zinc-400 backdrop-blur-xl">
-          {currentUser
-            ? `Anda (${currentUser.name} • ${currentUser.role}) tidak dapat menambahkan tugas untuk ${
-                currentOwner?.name ?? "orang lain"
-              }. Hanya Manager yang dapat menambahkan tugas ke orang lain, atau Anda dapat menambahkan tugas ke anggota PKL.`
-            : "Silakan login terlebih dahulu untuk menambahkan tugas."}
-        </div>
-      )}
-
-      {/* Info Read-Only jika tidak memiliki hak edit tugas orang lain */}
-      {memberSlug && currentUser && !canEditTask && (
-        <div className="mb-4 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
-          Mode lihat saja: Anda tidak dapat mengedit tugas milik{" "}
-          <span className="font-semibold text-white">
-            {currentOwner?.name ?? memberSlug}
-          </span>{" "}
-          (hanya pemilik tugas, Manager, Supervisor, atau Foreman yang dapat mengedit).
-        </div>
       )}
 
       {/* Notifikasi Deploy */}
