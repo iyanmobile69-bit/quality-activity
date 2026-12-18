@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import ActionMenu from "../components/ActionMenu";
 import { useUser } from "../context/UserContext";
 import {
@@ -46,6 +46,11 @@ function formatReadableDate(dateKey: string): string {
   return `${d} ${MONTH_NAMES[m - 1]} ${y}`;
 }
 
+function getTodayDateKey(): string {
+  const now = new Date();
+  return formatDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
 export default function KalenderKegiatanPage() {
   const { currentUser } = useUser();
   const canManageCalendar =
@@ -53,11 +58,24 @@ export default function KalenderKegiatanPage() {
     currentUser?.role === "Supervisor" ||
     currentUser?.role === "Foreman";
 
-  const todayKey = "2026-12-16";
+  const [todayKey, setTodayKey] = useState<string>(() => getTodayDateKey());
 
-  const [viewYear, setViewYear] = useState(2026);
-  const [viewMonth, setViewMonth] = useState(11);
-  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [viewYear, setViewYear] = useState<number>(() => new Date().getFullYear());
+  const [viewMonth, setViewMonth] = useState<number>(() => new Date().getMonth());
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateKey());
+
+  useEffect(() => {
+    const refreshToday = () => {
+      const currentKey = getTodayDateKey();
+      setTodayKey((prev) => (prev === currentKey ? prev : currentKey));
+    };
+    const timer = setInterval(refreshToday, 60000);
+    document.addEventListener("visibilitychange", refreshToday);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshToday);
+    };
+  }, []);
 
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [eventTitle, setEventTitle] = useState("");
