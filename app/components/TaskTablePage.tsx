@@ -313,27 +313,31 @@ export default function TaskTablePage({
       {/* Tabel Tugas */}
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
+          <table
+            className={`w-full border-collapse text-left text-sm ${
+              isRutin ? "min-w-[760px]" : "min-w-[940px]"
+            }`}
+          >
             <thead>
               <tr className="border-b border-white/10 bg-white/5 text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                <th className="whitespace-nowrap px-4 py-3.5">Status</th>
-                <th className="whitespace-nowrap px-4 py-3.5">Nama Tugas</th>
-                <th className="whitespace-nowrap px-4 py-3.5">Sifat Pekerjaan</th>
-                <th className="whitespace-nowrap px-4 py-3.5">Requester</th>
-                <th className="whitespace-nowrap px-4 py-3.5">
+                <th className="whitespace-nowrap px-2.5 py-3">Status</th>
+                <th className="whitespace-nowrap px-2.5 py-3">Nama Tugas</th>
+                <th className="whitespace-nowrap px-2.5 py-3">Sifat Pekerjaan</th>
+                <th className="whitespace-nowrap px-2.5 py-3">Requester</th>
+                <th className="whitespace-nowrap px-2.5 py-3">
                   {isRutin ? "Waktu Pekerjaan" : "Requested Date"}
                 </th>
                 {!isRutin && (
                   <>
-                    <th className="whitespace-nowrap px-4 py-3.5">Deadline Date</th>
-                    <th className="whitespace-nowrap px-4 py-3.5 text-right">Work-Time (m)</th>
-                    <th className="whitespace-nowrap px-4 py-3.5">Actual Achieved Date</th>
+                    <th className="whitespace-nowrap px-2.5 py-3">Deadline Date</th>
+                    <th className="whitespace-nowrap px-2.5 py-3 text-right">Work-Time (m)</th>
+                    <th className="whitespace-nowrap px-2.5 py-3">Actual Achieved Date</th>
                   </>
                 )}
                 {memberSlug && (
-                  <th className="whitespace-nowrap px-4 py-3.5">Deploy Tugas</th>
+                  <th className="whitespace-nowrap px-2.5 py-3">Deploy Tugas</th>
                 )}
-                <th className="whitespace-nowrap px-4 py-3.5 text-center">Aksi</th>
+                <th className="whitespace-nowrap px-2.5 py-3 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/10">
@@ -378,19 +382,19 @@ export default function TaskTablePage({
                         </option>
                       </select>
                     </td>
-                    <td className="px-3 py-3 font-medium text-zinc-100">
-                      <input
-                        type="text"
+                    <td className="px-2.5 py-2.5 font-medium text-zinc-100">
+                      <textarea
+                        rows={2}
                         value={row.namaTugas}
                         disabled={!canEditTask}
                         onChange={(e) =>
                           updateRow(row.id, "namaTugas", e.target.value)
                         }
                         aria-label="Nama Tugas"
-                        className="w-full min-w-[160px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-zinc-100 outline-none transition focus:border-white/15 focus:bg-zinc-950/70 disabled:cursor-not-allowed disabled:opacity-80"
+                        className="w-full min-w-[190px] resize-none rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm leading-snug text-zinc-100 outline-none transition focus:border-white/15 focus:bg-zinc-950/70 disabled:cursor-not-allowed disabled:opacity-80"
                       />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-2.5 py-2.5">
                       <select
                         value={row.sifatPekerjaan}
                         disabled={!canEditTask}
@@ -402,7 +406,7 @@ export default function TaskTablePage({
                           )
                         }
                         aria-label={`Sifat Pekerjaan untuk ${row.namaTugas}`}
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium outline-none transition disabled:cursor-not-allowed disabled:opacity-75 ${
+                        className={`min-w-max whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium outline-none transition disabled:cursor-not-allowed disabled:opacity-75 ${
                           canEditTask ? "cursor-pointer" : ""
                         } ${
                           SIFAT_BADGE[row.sifatPekerjaan]

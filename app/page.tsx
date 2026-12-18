@@ -561,7 +561,7 @@ export default function Home() {
                   <img
                     src={post.imageUrl}
                     alt={post.title || "Post media"}
-                    className="max-h-96 w-full object-cover"
+                    className="max-h-96 w-full bg-zinc-950/60 object-contain"
                   />
                 </div>
               )}

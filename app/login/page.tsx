@@ -214,7 +214,8 @@ export default function LoginPage() {
               <span>Belum masuk ke akun mana pun.</span>
             )}
             <p className="text-[11px] text-zinc-500">
-              Username = Nama masing-masing (cth: Akrimni / Angga) • Password awal: 123456
+              Username = Nama masing-masing (cth: Akrimni / Angga) •{" "}
+              <span className="whitespace-nowrap">Password awal: 123456</span>
             </p>
           </div>
         </div>
