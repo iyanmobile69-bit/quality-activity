@@ -1,6 +1,12 @@
 import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool } from "../../lib/db";
+import {
+  bumpSyncVersion,
+  getResourceEtag,
+  jsonWithEtag,
+  notModifiedIfMatches,
+} from "../../lib/syncVersion";
 
 function toSlug(name: string): string {
   return name
@@ -10,26 +16,36 @@ function toSlug(name: string): string {
     .replace(/^-|-$/g, "");
 }
 
-function mapUserRow(row: mysql.RowDataPacket) {
+function mapPublicUserRow(row: mysql.RowDataPacket) {
   return {
     id: Number(row.id),
     slug: String(row.slug),
     name: String(row.name),
     email: String(row.email),
     role: String(row.role),
-    password: String(row.password),
     avatarUrl: row.avatar_url ? String(row.avatar_url) : undefined,
   };
 }
 
-export async function GET() {
+function mapUserRow(row: mysql.RowDataPacket) {
+  return {
+    ...mapPublicUserRow(row),
+    password: String(row.password),
+  };
+}
+
+export async function GET(req: Request) {
   try {
+    const etag = getResourceEtag("users");
+    const notModified = notModifiedIfMatches(req, etag);
+    if (notModified) return notModified;
+
     await ensureDatabaseReady();
     const pool = getPool();
     const [rows] = await pool.query<mysql.RowDataPacket[]>(
-      "SELECT id, slug, name, email, role, password, avatar_url FROM users ORDER BY id ASC"
+      "SELECT id, slug, name, email, role, avatar_url FROM users ORDER BY id ASC"
     );
-    return NextResponse.json({ users: rows.map(mapUserRow) });
+    return jsonWithEtag({ users: rows.map(mapPublicUserRow) }, etag);
   } catch (err) {
     console.error("GET /api/users error:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
@@ -120,6 +136,7 @@ export async function POST(req: Request) {
       "INSERT INTO users (slug, name, email, role, password) VALUES (?, ?, ?, ?, ?)",
       [slug, name, email, role, pwd]
     );
+    bumpSyncVersion("users");
 
     const newUser = {
       id: res.insertId,
@@ -161,6 +178,7 @@ export async function PATCH(req: Request) {
         String(body.role),
         id,
       ]);
+      bumpSyncVersion("users");
       return NextResponse.json({ ok: true });
     }
 
@@ -210,6 +228,7 @@ export async function PATCH(req: Request) {
         avatarUrl,
         id,
       ]);
+      bumpSyncVersion("users");
       return NextResponse.json({ ok: true });
     }
 
@@ -233,6 +252,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
     await pool.query("DELETE FROM users WHERE id = ?", [id]);
+    bumpSyncVersion("users");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/users error:", err);

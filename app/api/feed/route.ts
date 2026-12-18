@@ -1,9 +1,19 @@
 import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool } from "../../lib/db";
+import {
+  bumpSyncVersion,
+  getResourceEtag,
+  jsonWithEtag,
+  notModifiedIfMatches,
+} from "../../lib/syncVersion";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const etag = getResourceEtag("feed");
+    const notModified = notModifiedIfMatches(req, etag);
+    if (notModified) return notModified;
+
     await ensureDatabaseReady();
     const pool = getPool();
 
@@ -52,7 +62,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ posts });
+    return jsonWithEtag({ posts }, etag);
   } catch (err) {
     console.error("GET /api/feed error:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
@@ -82,6 +92,7 @@ export async function POST(req: Request) {
           timeStr,
         ]
       );
+      bumpSyncVersion("feed");
       return NextResponse.json({
         ok: true,
         comment: {
@@ -108,6 +119,7 @@ export async function POST(req: Request) {
         createdAt,
       ]
     );
+    bumpSyncVersion("feed");
 
     return NextResponse.json({
       ok: true,
@@ -142,6 +154,7 @@ export async function PATCH(req: Request) {
         "UPDATE feed_posts SET title = ?, content = ? WHERE id = ?",
         [String(body.title || ""), String(body.content || ""), postId]
       );
+      bumpSyncVersion("feed");
       return NextResponse.json({ ok: true });
     }
 
@@ -168,6 +181,7 @@ export async function PATCH(req: Request) {
       JSON.stringify(nextLikes),
       postId,
     ]);
+    bumpSyncVersion("feed");
 
     return NextResponse.json({ ok: true, likes: nextLikes });
   } catch (err) {
@@ -184,6 +198,7 @@ export async function DELETE(req: Request) {
     const id = Number(searchParams.get("id"));
     await pool.query("DELETE FROM feed_comments WHERE post_id = ?", [id]);
     await pool.query("DELETE FROM feed_posts WHERE id = ?", [id]);
+    bumpSyncVersion("feed");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/feed error:", err);

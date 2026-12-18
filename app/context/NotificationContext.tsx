@@ -5,9 +5,15 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import {
+  fetchJsonWithEtag,
+  useSmartSync,
+  type EtagFetcherState,
+} from "../lib/useSmartSync";
 import { useUser } from "./UserContext";
 
 export interface AppNotification {
@@ -36,39 +42,30 @@ const NotificationContext = createContext<NotificationContextValue | null>(null)
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useUser();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const etagStateRef = useRef<EtagFetcherState>({ etag: null, inFlight: false });
 
   useEffect(() => {
+    etagStateRef.current.etag = null;
+  }, [currentUser?.slug]);
+
+  const syncNotifications = useCallback(async () => {
     if (!currentUser) return;
-    let active = true;
-    let lastJson = "";
-
-    const syncNotifications = () => {
-      fetch(
-        `/api/notifications?userSlug=${encodeURIComponent(currentUser.slug)}`,
-        { cache: "no-store" }
-      )
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data?.notifications) return;
-          const nextJson = JSON.stringify(data.notifications);
-          if (nextJson !== lastJson) {
-            lastJson = nextJson;
-            setNotifications(data.notifications);
-          }
-        })
-        .catch(() => {});
-    };
-
-    syncNotifications();
-    const timer = setInterval(syncNotifications, 3000);
-    window.addEventListener("focus", syncNotifications);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", syncNotifications);
-    };
+    const data = await fetchJsonWithEtag<{
+      notifications?: AppNotification[];
+    }>(
+      `/api/notifications?userSlug=${encodeURIComponent(currentUser.slug)}`,
+      etagStateRef.current
+    );
+    if (data?.notifications) {
+      setNotifications(data.notifications);
+    }
   }, [currentUser]);
+
+  useSmartSync({
+    enabled: Boolean(currentUser),
+    intervalMs: 15000,
+    syncFn: syncNotifications,
+  });
 
   const markAsRead = useCallback(
     (notificationId: number) => {

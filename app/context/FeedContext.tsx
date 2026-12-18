@@ -1,13 +1,20 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
+  useCallback,
   useContext,
-  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import type { UserAccount } from "./UserContext";
+import {
+  fetchJsonWithEtag,
+  useSmartSync,
+  type EtagFetcherState,
+} from "../lib/useSmartSync";
+import { useUser, type UserAccount } from "./UserContext";
 
 export interface FeedComment {
   id: number;
@@ -45,36 +52,26 @@ interface FeedContextValue {
 const FeedContext = createContext<FeedContextValue | null>(null);
 
 export function FeedProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { currentUser } = useUser();
   const [posts, setPosts] = useState<FeedPost[]>([]);
+  const etagStateRef = useRef<EtagFetcherState>({ etag: null, inFlight: false });
 
-  useEffect(() => {
-    let active = true;
-    let lastJson = "";
-
-    const syncFeed = () => {
-      fetch("/api/feed", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data?.posts) return;
-          const nextJson = JSON.stringify(data.posts);
-          if (nextJson !== lastJson) {
-            lastJson = nextJson;
-            setPosts(data.posts);
-          }
-        })
-        .catch(() => {});
-    };
-
-    syncFeed();
-    const timer = setInterval(syncFeed, 3000);
-    window.addEventListener("focus", syncFeed);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", syncFeed);
-    };
+  const syncFeed = useCallback(async () => {
+    const data = await fetchJsonWithEtag<{ posts?: FeedPost[] }>(
+      "/api/feed",
+      etagStateRef.current
+    );
+    if (data?.posts) {
+      setPosts(data.posts);
+    }
   }, []);
+
+  useSmartSync({
+    enabled: Boolean(currentUser),
+    intervalMs: pathname === "/" ? 15000 : 60000,
+    syncFn: syncFeed,
+  });
 
   const addPost = (
     user: UserAccount,

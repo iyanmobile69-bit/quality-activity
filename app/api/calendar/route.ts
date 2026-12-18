@@ -2,23 +2,36 @@ import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool } from "../../lib/db";
 import { createNotification } from "../../lib/notifications";
+import {
+  bumpSyncVersion,
+  getResourceEtag,
+  jsonWithEtag,
+  notModifiedIfMatches,
+} from "../../lib/syncVersion";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const etag = getResourceEtag("calendar");
+    const notModified = notModifiedIfMatches(req, etag);
+    if (notModified) return notModified;
+
     await ensureDatabaseReady();
     const pool = getPool();
     const [rows] = await pool.query<mysql.RowDataPacket[]>(
       "SELECT * FROM calendar_events ORDER BY id ASC"
     );
-    return NextResponse.json({
-      events: rows.map((r) => ({
-        id: Number(r.id),
-        date: String(r.event_date),
-        title: String(r.title),
-        time: String(r.event_time),
-        location: String(r.location),
-      })),
-    });
+    return jsonWithEtag(
+      {
+        events: rows.map((r) => ({
+          id: Number(r.id),
+          date: String(r.event_date),
+          title: String(r.title),
+          time: String(r.event_time),
+          location: String(r.location),
+        })),
+      },
+      etag
+    );
   } catch (err) {
     console.error("GET /api/calendar error:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
@@ -43,6 +56,7 @@ export async function POST(req: Request) {
       "INSERT INTO calendar_events (event_date, title, event_time, location) VALUES (?, ?, ?, ?)",
       [eventDate, title, eventTime, location]
     );
+    bumpSyncVersion("calendar");
 
     const senderLabel = actorName
       ? `${actorName}${actorRole ? ` (${actorRole})` : ""}`
@@ -87,6 +101,7 @@ export async function PATCH(req: Request) {
         id,
       ]
     );
+    bumpSyncVersion("calendar");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("PATCH /api/calendar error:", err);
@@ -101,6 +116,7 @@ export async function DELETE(req: Request) {
     const { searchParams } = new URL(req.url);
     const id = Number(searchParams.get("id"));
     await pool.query("DELETE FROM calendar_events WHERE id = ?", [id]);
+    bumpSyncVersion("calendar");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/calendar error:", err);

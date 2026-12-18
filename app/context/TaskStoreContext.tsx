@@ -2,12 +2,18 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
-  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { TaskRow } from "../components/TaskTablePage";
+import {
+  fetchJsonWithEtag,
+  useSmartSync,
+  type EtagFetcherState,
+} from "../lib/useSmartSync";
 import { useUser } from "./UserContext";
 
 type PersonTasks = {
@@ -59,45 +65,27 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useUser();
   const [store, setStore] = useState<TaskStoreMap>({});
   const [deployLogs, setDeployLogs] = useState<DeployLog[]>([]);
+  const etagStateRef = useRef<EtagFetcherState>({ etag: null, inFlight: false });
 
-  useEffect(() => {
-    let active = true;
-    let lastStoreJson = "";
-    let lastLogsJson = "";
-
-    const syncTasks = () => {
-      fetch("/api/tasks", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data) return;
-          if (data.store) {
-            const nextStoreJson = JSON.stringify(data.store);
-            if (nextStoreJson !== lastStoreJson) {
-              lastStoreJson = nextStoreJson;
-              setStore(data.store);
-            }
-          }
-          if (data.deployLogs) {
-            const nextLogsJson = JSON.stringify(data.deployLogs);
-            if (nextLogsJson !== lastLogsJson) {
-              lastLogsJson = nextLogsJson;
-              setDeployLogs(data.deployLogs);
-            }
-          }
-        })
-        .catch(() => {});
-    };
-
-    syncTasks();
-    const timer = setInterval(syncTasks, 3000);
-    window.addEventListener("focus", syncTasks);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", syncTasks);
-    };
+  const syncTasks = useCallback(async () => {
+    const data = await fetchJsonWithEtag<{
+      store?: TaskStoreMap;
+      deployLogs?: DeployLog[];
+    }>("/api/tasks", etagStateRef.current);
+    if (!data) return;
+    if (data.store) {
+      setStore(data.store);
+    }
+    if (data.deployLogs) {
+      setDeployLogs(data.deployLogs);
+    }
   }, []);
+
+  useSmartSync({
+    enabled: Boolean(currentUser),
+    intervalMs: 15000,
+    syncFn: syncTasks,
+  });
 
   const getTasks = (slug: string, type: "request" | "rutin"): TaskRow[] => {
     return store[slug]?.[type] ?? [];

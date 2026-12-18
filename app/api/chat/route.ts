@@ -1,6 +1,12 @@
 import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool } from "../../lib/db";
+import {
+  bumpSyncVersion,
+  getResourceEtag,
+  jsonWithEtag,
+  notModifiedIfMatches,
+} from "../../lib/syncVersion";
 
 let chatTableReady = false;
 
@@ -21,23 +27,30 @@ async function ensureChatTable() {
   chatTableReady = true;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const etag = getResourceEtag("chat");
+    const notModified = notModifiedIfMatches(req, etag);
+    if (notModified) return notModified;
+
     await ensureChatTable();
     const pool = getPool();
     const [rows] = await pool.query<mysql.RowDataPacket[]>(
       "SELECT id, sender_slug, receiver_slug, message, created_at FROM chat_messages ORDER BY id ASC"
     );
 
-    return NextResponse.json({
-      messages: rows.map((r) => ({
-        id: Number(r.id),
-        senderSlug: String(r.sender_slug),
-        receiverSlug: String(r.receiver_slug),
-        message: String(r.message),
-        createdAt: String(r.created_at),
-      })),
-    });
+    return jsonWithEtag(
+      {
+        messages: rows.map((r) => ({
+          id: Number(r.id),
+          senderSlug: String(r.sender_slug),
+          receiverSlug: String(r.receiver_slug),
+          message: String(r.message),
+          createdAt: String(r.created_at),
+        })),
+      },
+      etag
+    );
   } catch (err) {
     console.error("GET /api/chat error:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
@@ -70,6 +83,7 @@ export async function POST(req: Request) {
       "INSERT INTO chat_messages (sender_slug, receiver_slug, message, created_at) VALUES (?, ?, ?, ?)",
       [senderSlug, receiverSlug, message, createdAt]
     );
+    bumpSyncVersion("chat");
 
     return NextResponse.json({
       ok: true,

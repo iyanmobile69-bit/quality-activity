@@ -1,10 +1,12 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -16,6 +18,11 @@ import {
   subscribeLocalStore,
   writeLocalStore,
 } from "../lib/localStore";
+import {
+  fetchJsonWithEtag,
+  useSmartSync,
+  type EtagFetcherState,
+} from "../lib/useSmartSync";
 import { useUser } from "./UserContext";
 
 export interface ChatMessage {
@@ -43,8 +50,10 @@ interface ChatContextValue {
 const ChatContext = createContext<ChatContextValue | null>(null);
 
 export function ChatProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const { currentUser } = useUser();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const etagStateRef = useRef<EtagFetcherState>({ etag: null, inFlight: false });
 
   const readKey = currentUser ? `qa_chat_read_v1_${currentUser.slug}` : "";
 
@@ -66,34 +75,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const readMap = parseLocalJson<ReadMap>(readRaw, {});
 
   useEffect(() => {
+    etagStateRef.current.etag = null;
+  }, [currentUser?.slug]);
+
+  const syncChat = useCallback(async () => {
     if (!currentUser) return;
-    let active = true;
-    let lastJson = "";
-
-    const syncChat = () => {
-      fetch("/api/chat", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data?.messages) return;
-          const nextJson = JSON.stringify(data.messages);
-          if (nextJson !== lastJson) {
-            lastJson = nextJson;
-            setMessages(data.messages);
-          }
-        })
-        .catch(() => {});
-    };
-
-    syncChat();
-    const timer = setInterval(syncChat, 2000);
-    window.addEventListener("focus", syncChat);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", syncChat);
-    };
+    const data = await fetchJsonWithEtag<{ messages?: ChatMessage[] }>(
+      "/api/chat",
+      etagStateRef.current
+    );
+    if (data?.messages) {
+      setMessages(data.messages);
+    }
   }, [currentUser]);
+
+  useSmartSync({
+    enabled: Boolean(currentUser),
+    intervalMs: pathname === "/chat" ? 4000 : 15000,
+    syncFn: syncChat,
+  });
 
   const getConversationMessages = useCallback(
     (conversationKey: string): ChatMessage[] => {

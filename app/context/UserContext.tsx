@@ -2,13 +2,20 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { ALL_MEMBERS, type TeamMember } from "../data/team";
+import {
+  fetchJsonWithEtag,
+  useSmartSync,
+  type EtagFetcherState,
+} from "../lib/useSmartSync";
 
 export type UserRole = TeamMember["role"];
 
@@ -26,7 +33,7 @@ export interface UserAccount {
   name: string;
   email: string;
   role: UserRole;
-  password: string;
+  password?: string;
   avatarUrl?: string;
 }
 
@@ -100,36 +107,31 @@ export function UserProvider({ children }: { children: ReactNode }) {
     getServerNull
   );
 
-  useEffect(() => {
-    let active = true;
-    let lastJson = "";
+  const currentUserId = sessionRaw ? Number(sessionRaw) : null;
+  const etagStateRef = useRef<EtagFetcherState>({ etag: null, inFlight: false });
 
-    const syncUsers = () => {
-      fetch("/api/users", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data?.users) return;
-          const nextJson = JSON.stringify(data.users);
-          if (nextJson !== lastJson) {
-            lastJson = nextJson;
-            setUsers(data.users);
-          }
-        })
-        .catch(() => {});
-    };
-
-    syncUsers();
-    const timer = setInterval(syncUsers, 3000);
-    window.addEventListener("focus", syncUsers);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", syncUsers);
-    };
+  const syncUsers = useCallback(async () => {
+    const data = await fetchJsonWithEtag<{ users?: UserAccount[] }>(
+      "/api/users",
+      etagStateRef.current
+    );
+    if (data?.users) {
+      setUsers(data.users);
+    }
   }, []);
 
-  const currentUserId = sessionRaw ? Number(sessionRaw) : null;
+  // Fetch once on mount so user list is fresh; background polling only runs when logged in
+  useEffect(() => {
+    void syncUsers();
+  }, [syncUsers]);
+
+  useSmartSync({
+    enabled: Boolean(currentUserId),
+    intervalMs: 60000,
+    syncFn: syncUsers,
+    runImmediately: false,
+  });
+
   const currentUser = users.find((u) => u.id === currentUserId) ?? null;
 
   // Auto-logout jika tidak ada aktivitas selama 1 jam

@@ -2,6 +2,12 @@ import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool } from "../../lib/db";
 import { createNotification } from "../../lib/notifications";
+import {
+  bumpSyncVersion,
+  getResourceEtag,
+  jsonWithEtag,
+  notModifiedIfMatches,
+} from "../../lib/syncVersion";
 
 function mapTaskRow(row: mysql.RowDataPacket) {
   return {
@@ -48,8 +54,12 @@ function mapDeployLog(row: mysql.RowDataPacket) {
   };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const etag = getResourceEtag("tasks");
+    const notModified = notModifiedIfMatches(req, etag);
+    if (notModified) return notModified;
+
     await ensureDeployTaskIdColumn();
     const pool = getPool();
 
@@ -99,10 +109,13 @@ export async function GET() {
       })
       .map(mapDeployLog);
 
-    return NextResponse.json({
-      store,
-      deployLogs: activeLogs,
-    });
+    return jsonWithEtag(
+      {
+        store,
+        deployLogs: activeLogs,
+      },
+      etag
+    );
   } catch (err) {
     console.error("GET /api/tasks error:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
@@ -145,6 +158,7 @@ export async function POST(req: Request) {
           deployedAt,
         ]
       );
+      bumpSyncVersion("tasks");
 
       const actorSlug = String(body.actorSlug || "").trim();
       if (toSlug && toSlug !== actorSlug) {
@@ -201,6 +215,7 @@ export async function POST(req: Request) {
         String(body.actualAchievedDate || ""),
       ]
     );
+    bumpSyncVersion("tasks");
 
     if (memberSlug && actorSlug !== memberSlug) {
       const typeLabel = taskType === "rutin" ? "Rutin" : "Request";
@@ -247,6 +262,7 @@ export async function PATCH(req: Request) {
         id,
       ]
     );
+    bumpSyncVersion("tasks");
 
     return NextResponse.json({ ok: true });
   } catch (err) {
@@ -262,6 +278,7 @@ export async function DELETE(req: Request) {
     const { searchParams } = new URL(req.url);
     const id = Number(searchParams.get("id"));
     await pool.query("DELETE FROM tasks WHERE id = ?", [id]);
+    bumpSyncVersion("tasks");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/tasks error:", err);

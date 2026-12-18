@@ -1,9 +1,14 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import ActionMenu from "../components/ActionMenu";
 import { useUser } from "../context/UserContext";
+import {
+  fetchJsonWithEtag,
+  useSmartSync,
+  type EtagFetcherState,
+} from "../lib/useSmartSync";
 
 interface CalendarEvent {
   id: number;
@@ -63,34 +68,23 @@ export default function KalenderKegiatanPage() {
   const [editLocation, setEditLocation] = useState("");
   const [editTime, setEditTime] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    let lastJson = "";
+  const etagStateRef = useRef<EtagFetcherState>({ etag: null, inFlight: false });
 
-    const syncCalendar = () => {
-      fetch("/api/calendar", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data?.events) return;
-          const nextJson = JSON.stringify(data.events);
-          if (nextJson !== lastJson) {
-            lastJson = nextJson;
-            setEvents(data.events);
-          }
-        })
-        .catch(() => {});
-    };
-
-    syncCalendar();
-    const timer = setInterval(syncCalendar, 3000);
-    window.addEventListener("focus", syncCalendar);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", syncCalendar);
-    };
+  const syncCalendar = useCallback(async () => {
+    const data = await fetchJsonWithEtag<{ events?: CalendarEvent[] }>(
+      "/api/calendar",
+      etagStateRef.current
+    );
+    if (data?.events) {
+      setEvents(data.events);
+    }
   }, []);
+
+  useSmartSync({
+    enabled: Boolean(currentUser),
+    intervalMs: 30000,
+    syncFn: syncCalendar,
+  });
 
   const firstDayOfMonth = new Date(viewYear, viewMonth, 1).getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();

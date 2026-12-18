@@ -1,4 +1,5 @@
 import { ensureDatabaseReady, getPool } from "./db";
+import { bumpSyncVersion } from "./syncVersion";
 
 export type NotificationType = "task" | "deploy" | "calendar";
 
@@ -90,4 +91,5 @@ export async function createNotification(input: {
       createdAt,
     ]
   );
+  bumpSyncVersion("notifications");
 }

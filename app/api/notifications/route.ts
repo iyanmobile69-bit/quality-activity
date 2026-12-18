@@ -2,17 +2,28 @@ import type mysql from "mysql2/promise";
 import { NextResponse } from "next/server";
 import { getPool } from "../../lib/db";
 import { ensureNotificationsTables } from "../../lib/notifications";
+import {
+  bumpSyncVersion,
+  getResourceEtag,
+  jsonWithEtag,
+  notModifiedIfMatches,
+} from "../../lib/syncVersion";
 
 export async function GET(req: Request) {
   try {
-    await ensureNotificationsTables();
-    const pool = getPool();
     const { searchParams } = new URL(req.url);
     const userSlug = String(searchParams.get("userSlug") || "").trim();
 
     if (!userSlug) {
       return NextResponse.json({ notifications: [] });
     }
+
+    const etag = getResourceEtag("notifications", userSlug);
+    const notModified = notModifiedIfMatches(req, etag);
+    if (notModified) return notModified;
+
+    await ensureNotificationsTables();
+    const pool = getPool();
 
     const [rows] = await pool.query<mysql.RowDataPacket[]>(
       `SELECT n.id, n.recipient_slug, n.actor_slug, n.type, n.title, n.message, n.href, n.created_at,
@@ -30,19 +41,22 @@ export async function GET(req: Request) {
       [userSlug, userSlug, userSlug, userSlug]
     );
 
-    return NextResponse.json({
-      notifications: rows.map((row) => ({
-        id: Number(row.id),
-        recipientSlug: String(row.recipient_slug),
-        actorSlug: String(row.actor_slug || ""),
-        type: String(row.type),
-        title: String(row.title),
-        message: String(row.message),
-        href: String(row.href),
-        createdAt: String(row.created_at),
-        isRead: Number(row.is_read) === 1,
-      })),
-    });
+    return jsonWithEtag(
+      {
+        notifications: rows.map((row) => ({
+          id: Number(row.id),
+          recipientSlug: String(row.recipient_slug),
+          actorSlug: String(row.actor_slug || ""),
+          type: String(row.type),
+          title: String(row.title),
+          message: String(row.message),
+          href: String(row.href),
+          createdAt: String(row.created_at),
+          isRead: Number(row.is_read) === 1,
+        })),
+      },
+      etag
+    );
   } catch (err) {
     console.error("GET /api/notifications error:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
@@ -70,6 +84,7 @@ export async function POST(req: Request) {
           "INSERT IGNORE INTO notification_reads (user_slug, notification_id) VALUES (?, ?)",
           [userSlug, notificationId]
         );
+        bumpSyncVersion("notifications");
       }
       return NextResponse.json({ ok: true });
     }
@@ -83,6 +98,7 @@ export async function POST(req: Request) {
            AND actor_slug <> ?`,
         [userSlug, userSlug, userSlug]
       );
+      bumpSyncVersion("notifications");
       return NextResponse.json({ ok: true });
     }
 
@@ -93,6 +109,7 @@ export async function POST(req: Request) {
           "INSERT IGNORE INTO notification_deletes (user_slug, notification_id) VALUES (?, ?)",
           [userSlug, notificationId]
         );
+        bumpSyncVersion("notifications");
       }
       return NextResponse.json({ ok: true });
     }
@@ -106,6 +123,7 @@ export async function POST(req: Request) {
            AND actor_slug <> ?`,
         [userSlug, userSlug, userSlug]
       );
+      bumpSyncVersion("notifications");
       return NextResponse.json({ ok: true });
     }
 
