@@ -42,13 +42,9 @@ function formatDateKey(year: number, month: number, day: number): string {
 }
 
 function formatReadableDate(dateKey: string): string {
+  if (!dateKey) return "-";
   const [y, m, d] = dateKey.split("-").map(Number);
   return `${d} ${MONTH_NAMES[m - 1]} ${y}`;
-}
-
-function getTodayDateKey(): string {
-  const now = new Date();
-  return formatDateKey(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 export default function KalenderKegiatanPage() {
@@ -58,22 +54,37 @@ export default function KalenderKegiatanPage() {
     currentUser?.role === "Supervisor" ||
     currentUser?.role === "Foreman";
 
-  const [todayKey, setTodayKey] = useState<string>(() => getTodayDateKey());
+  const [todayKey, setTodayKey] = useState("");
 
-  const [viewYear, setViewYear] = useState<number>(() => new Date().getFullYear());
-  const [viewMonth, setViewMonth] = useState<number>(() => new Date().getMonth());
-  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateKey());
+  const [viewYear, setViewYear] = useState(2026);
+  const [viewMonth, setViewMonth] = useState(11);
+  const [selectedDate, setSelectedDate] = useState("");
 
   useEffect(() => {
-    const refreshToday = () => {
-      const currentKey = getTodayDateKey();
+    const syncToday = (init = false) => {
+      const now = new Date();
+      const currentKey = formatDateKey(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate()
+      );
       setTodayKey((prev) => (prev === currentKey ? prev : currentKey));
+      if (init) {
+        setViewYear(now.getFullYear());
+        setViewMonth(now.getMonth());
+        setSelectedDate((prev) => prev || currentKey);
+      }
     };
-    const timer = setInterval(refreshToday, 60000);
-    document.addEventListener("visibilitychange", refreshToday);
+
+    const rafId = requestAnimationFrame(() => syncToday(true));
+    const timer = setInterval(() => syncToday(false), 60000);
+    const onVisibility = () => syncToday(false);
+    document.addEventListener("visibilitychange", onVisibility);
+
     return () => {
+      cancelAnimationFrame(rafId);
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshToday);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
